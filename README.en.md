@@ -10,7 +10,7 @@ Rewriting a paragraph should not quietly change a measurement or turn a tentativ
 
 ## What it does
 
-- Chinese and English TXT, Markdown and simple DOCX body text. Save and reopen drafts, opt into reload recovery and export a new text-only Word document.
+- Revise selected paragraphs in a formatted Word copy. Text modes also support TXT, Markdown, simple DOCX, saved drafts and optional reload recovery.
 - **Compare drafts** checks two existing texts locally without model weights. Inspect changed paragraphs, filter those with findings and export the checked pair as JSON.
 - Verbatim terminology, numeric/unit and citation checks, formula and URL protection. Any issue, including a warning, withholds the candidate from automatic selection.
 - Edit the revision and run a fresh check. The export keeps the original model report separate from a `manual_revision` record.
@@ -55,7 +55,20 @@ Reordered values and citations within a paragraph can trigger warnings even when
 3. **Restore on reload** optionally stores the draft as plain text in this tab's session storage. It protects against accidental reloads. Closing, restoring or duplicating a tab can lose or copy the session, depending on the browser. Avoid this on shared computers. Turn it off or clear drafts to remove this tab's copy. If saving fails, download a draft file immediately.
 4. Editing the source or terms preserves manual revisions and invalidates old checks. A failed generation retry leaves the previous draft available. Save before confirming a replacement, example or clear action.
 
-### Word and text files
+### Edit a formatted Word copy
+
+1. Keep the original. In **Word copy → Choose Word file**, open a trusted, unencrypted, macro-free `.docx`. The complete file goes to the local service for inspection and export, including any comments, metadata and external links. The copy keeps those parts. Review them before sharing.
+2. Select an editable paragraph and type into **Revised text**. Manual editing and export work with the model offline. To request a suggestion, set the text language and protected terms. **Suggest rewrite** sends only the selected original paragraph and terms to the configured model. Review the result and choose **Apply suggestion** to use it.
+3. Before refreshing or leaving, use **Save paragraph edits**. This plaintext JSON contains revisions, terms, language and an original-file fingerprint. Keep it private. To resume, reopen the **exact same original file** and use **Load paragraph edits**. Even a Word resave may change its fingerprint. Other modes’ drafts and reload recovery exclude this workspace.
+4. Choose **Export formatted copy**. If checks flag changes, review each affected paragraph and correct it or choose **Confirm export** to proceed. Open the new `-revised.docx` and verify wording, page breaks, field results, numbering and references. Text length can change pagination.
+
+The editor replaces text in top-level body paragraphs with uniform run formatting. It retains paragraph and run properties. Tables, pictures, fields, hyperlinks, tracked edits, mixed formatting and recognized reference sections stay locked. Locked previews are abbreviated. Edit those items in Word. Use the text modes below for excerpts from unsupported documents. This tool does not create tracked changes or reproduce Word’s page layout on screen.
+
+Limits are 12 MiB per DOCX, 48 MiB expanded, 2,048 archive entries, 4 MiB body XML and 5,000 top-level blocks. Use one non-empty line per edit, up to 12,000 characters without tabs. Suggestions accept up to 1,000 characters per original paragraph. The edits file limit is 4 MiB. Encrypted, macro-enabled, digitally signed or malformed packages may be rejected.
+
+Use Word itself to edit documents with editing protection or Track Changes turned on. The copy editor refuses these settings to avoid untracked edits.
+
+### Text-only import and export in the other modes
 
 TXT and Markdown accept UTF-8 or UTF-16 with a byte order mark, up to 100 KB in the browser. The local service converts unencrypted `.docx` files in memory. The archive limit is 4 MB and the body XML limit is 2 MB. Paragraphs are separated by blank lines. Recognized Heading 1–6 styles gain Markdown heading markers.
 

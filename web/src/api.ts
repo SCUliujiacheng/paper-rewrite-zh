@@ -27,7 +27,7 @@ export function readText(file: File, allowUtf16 = false): Promise<string> {
   });
 }
 
-export async function readWord(file: File, signal: AbortSignal) {
+export async function wordBytes(file: File, signal: AbortSignal) {
   const content = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('word_invalid'));
@@ -35,13 +35,22 @@ export async function readWord(file: File, signal: AbortSignal) {
     reader.readAsDataURL(file);
   });
   signal.throwIfAborted();
+  return content;
+}
+
+export async function readWord(file: File, signal: AbortSignal) {
+  const content = await wordBytes(file, signal);
   const data = await request<{text:string}>('/api/docx/import', {content}, signal);
   return data.text;
 }
 
 export async function createWord(text: string, signal: AbortSignal) {
   const data = await request<{content:string}>('/api/docx/export', {text}, signal);
-  const bytes = Uint8Array.from(atob(data.content), c => c.charCodeAt(0));
+  return wordFile(data.content);
+}
+
+export function wordFile(content: string) {
+  const bytes = Uint8Array.from(atob(content), c => c.charCodeAt(0));
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('word_invalid');
   return bytes;
 }

@@ -11,6 +11,21 @@
 .mode-switch { display: flex; flex-shrink: 0; background: var(--subtle); border: 1px solid var(--line); padding: 3px; border-radius: 6px; }
 .mode-switch button { min-height: 36px; background: transparent; border-color: transparent; padding: 6px 16px; }
 .mode-switch button[aria-pressed=true] { background: #fff; color: var(--green); border-color: #a4c1b7; font-weight: 600; }
+.word-workspace { padding: 0 20px 32px; overflow-wrap: anywhere; }
+.word-actions { display: flex; align-items: center; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
+.word-actions button { font-size: 14px; min-height: 38px; padding: 7px 14px; }
+.word-note { color: #54616b; font-size: 13px; line-height: 1.65; margin: 6px 0; }
+.word-toolbar, .word-locked { background: var(--subtle); border: 1px solid var(--line); padding: 14px; margin-block: 18px; border-radius: 6px; }
+.word-toolbar .report-summary { align-items: center; padding-bottom: 10px; }
+.word-nav { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; }
+.word-nav select { min-width: 0; text-overflow: ellipsis; }
+.word-workspace .editors { padding: 0; }
+.word-workspace .draft-editor { min-height: 185px; height: 224px; }
+.word-workspace .review-panel { margin-top: 16px; padding-bottom: 18px; }
+.word-locked p, .word-suggestion { line-height: 1.7; margin-block: 12px; white-space: pre-wrap; }
+.word-bottom { margin-top: 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 14px 0; }
+.word-bottom > div { flex: 1 1 50%; }
+.word-bottom .primary { width: auto; min-width: 178px; }
 h1 { font-size: 31px; line-height: 1.4; font-weight: 600; margin: 0 0 3px; letter-spacing: .4px; }
 .intro p { font-size: 16px; color: #4f5961; line-height: 1.6; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; margin-bottom: 18px; }
@@ -63,6 +78,14 @@ h1 { font-size: 31px; line-height: 1.4; font-weight: 600; margin: 0 0 3px; lette
   .intro { padding: 22px 0 19px; }
   .mode-switch { width: 100%; }
   .mode-switch button { flex: 1; font-size: 13px; padding: 6px; }
+  .word-workspace { padding-inline: 0; }
+  .word-actions { gap: 6px; }
+  .word-nav { grid-template-columns: 1fr 1fr; }
+  .word-nav select { grid-row: 1; grid-column: 1 / -1; }
+  .word-actions button, .word-nav button { padding-inline: 10px; font-size: 13px; }
+  .word-workspace .editors { gap: 10px; }
+  .word-workspace .draft-editor { min-height: 140px; height: 160px; }
+  .word-bottom > div, .word-bottom .primary { flex: 1 1 100%; }
   h1 { font-size: 27px; }
   .intro p { font-size: 14px; }
   .toolbar { padding: 0; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }

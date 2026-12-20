@@ -11,7 +11,7 @@ export function isDocumentAudit(value: Audit): value is DocumentAudit {
       && typeof change.original === 'string' && typeof change.output === 'string');
 }
 
-function validAudit(value: Audit) {
+export function validAudit(value: Audit) {
   return !!value && typeof value.blocked === 'boolean' && value.requires_review === true
     && Array.isArray(value.issues) && value.issues.every(issue => issue
       && typeof issue.code === 'string' && typeof issue.severity === 'string');
@@ -24,7 +24,7 @@ function validDetector(report: DetectorReport) {
     && (report.model_version == null || typeof report.model_version === 'string');
 }
 
-function validReport(report: RewriteReport, original: string) {
+export function validReport(report: RewriteReport, original: string) {
   return !!report && report.source === original && validText(report.output) && !!report.output.trim()
     && Number.isFinite(report.elapsed_seconds) && typeof report.model === 'string'
     && report.requires_review === true && ['completed','partial','failed','unchanged'].includes(report.status)
