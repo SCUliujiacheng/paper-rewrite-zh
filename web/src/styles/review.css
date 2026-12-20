@@ -11,6 +11,8 @@
 .needs-recheck { color: #89582f; }
 .report-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--green); }
 .report-summary span { font-size: 12px; color: var(--muted); }
+.change-filter { min-height: 32px; font-size: 13px; padding: 4px 12px; }
+.pairing-note { margin: 6px 0 12px; font-size: 13px; }
 .warnings { color: #79512f; padding-left: 20px; margin: 12px 0; overflow-wrap: anywhere; }
 .segment { padding: 15px 0; border-top: 1px solid var(--line); margin-top: 14px; }
 .segment-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }

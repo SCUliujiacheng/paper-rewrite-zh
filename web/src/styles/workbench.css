@@ -7,7 +7,10 @@
 .locale-switch button.selected { color: var(--green); }
 .connection { border-left: 1px solid #aab2b7; padding-left: 29px; }
 .workbench { width: calc(100% - 64px); max-width: 1344px; margin: 0 auto; }
-.intro { padding: 23px 25px 21px; }
+.intro { padding: 23px 20px 21px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; }
+.mode-switch { display: flex; flex-shrink: 0; background: var(--subtle); border: 1px solid var(--line); padding: 3px; border-radius: 6px; }
+.mode-switch button { min-height: 36px; background: transparent; border-color: transparent; padding: 6px 16px; }
+.mode-switch button[aria-pressed=true] { background: #fff; color: var(--green); border-color: #a4c1b7; font-weight: 600; }
 h1 { font-size: 31px; line-height: 1.4; font-weight: 600; margin: 0 0 3px; letter-spacing: .4px; }
 .intro p { font-size: 16px; color: #4f5961; line-height: 1.6; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 18px; margin-bottom: 18px; }
@@ -48,6 +51,8 @@ h1 { font-size: 31px; line-height: 1.4; font-weight: 600; margin: 0 0 3px; lette
   .connection { border: 0; padding: 0; }
   .workbench { width: calc(100% - 32px); }
   .intro { padding: 22px 0 19px; }
+  .mode-switch { width: 100%; }
+  .mode-switch button { flex: 1; font-size: 13px; padding: 6px; }
   h1 { font-size: 27px; }
   .intro p { font-size: 14px; }
   .toolbar { padding: 0; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }

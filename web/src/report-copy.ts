@@ -5,6 +5,9 @@ const labels: Record<Language, Record<Category, Record<string, string>>> = {
   zh: {
     issues: {
       invalid_output: '候选稿内容或格式无效',
+      structure_changed: '标题、表格、代码或其他保留内容发生变化',
+      paragraph_alignment: '两稿的段落数量或结构不同，仅核对全文。下方为两稿的段落数。',
+      paragraph_limit: '超过逐段处理上限，仅核对全文。下方为两稿的字符数。',
       numbers: '数字或单位发生变化',
       comparisons: '比较符号或关系发生变化',
       citations: '引用标记发生变化',
@@ -38,6 +41,9 @@ const labels: Record<Language, Record<Category, Record<string, string>>> = {
   en: {
     issues: {
       invalid_output: 'Candidate content or format is invalid',
+      structure_changed: 'A heading, table, code block or other preserved content changed',
+      paragraph_alignment: 'Block counts or structure differ. Only the whole document was checked. Block counts are shown below.',
+      paragraph_limit: 'Paragraph processing limits exceeded. Only the whole document was checked. Character counts are shown below.',
       numbers: 'Numbers or units changed',
       comparisons: 'Comparison signs or relations changed',
       citations: 'Citation markers changed',

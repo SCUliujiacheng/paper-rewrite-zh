@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readUtf8, request } from './api';
 import { defaultLocale, strings } from './i18n';
-import type { Audit, DetectorReport, Health, Language, ManualRevision, RewriteReport } from './types';
+import type { Audit, DetectorReport, DocumentAudit, Health, Language, ManualRevision, RewriteReport } from './types';
+
+export function isDocumentAudit(value: Audit): value is DocumentAudit {
+  if (!('scope' in value) || !('changes' in value) || !Array.isArray(value.changes)) return false;
+  return (value.scope === 'paragraphs' || value.scope === 'document')
+    && value.changes.every(change => change && Number.isInteger(change.paragraph)
+      && typeof change.original === 'string' && typeof change.output === 'string');
+}
 
 export function useWorkbench() {
   const [locale, setLocale] = useState<Language>(defaultLocale);
   const [language, setLanguage] = useState<Language>(defaultLocale);
   const [source, setSource] = useState('');
+  const [comparing, setComparing] = useState(false);
+  const [revisionDraft, setRevisionDraft] = useState('');
+  const [comparison, setComparison] = useState<DocumentAudit | null>(null);
   const [terms, setTerms] = useState('');
   const [candidates, setCandidates] = useState(2);
   const [health, setHealth] = useState<Health | null>(null);
@@ -32,7 +42,15 @@ export function useWorkbench() {
   useEffect(() => { const controller = new AbortController(); void refreshHealth(controller.signal); return () => { controller.abort(); active.current?.abort(); }; }, [refreshHealth]);
 
   function cancel() { active.current?.abort(); active.current = null; revision.current++; setBusy(null); }
-  function invalidate() { cancel(); setReport(null); setManualOutput(null); setManualAudit(null); setDetectorReport(null); setImported(false); setConsent(false); setError(''); }
+  function invalidate() { cancel(); setComparison(null); setReport(null); setManualOutput(null); setManualAudit(null); setDetectorReport(null); setImported(false); setConsent(false); setError(''); }
+  function switchMode(next: boolean) {
+    if (next === comparing) return;
+    cancel(); setConsent(false); setError(''); setComparing(next);
+  }
+  function changeRevision(value: string) {
+    cancel(); setComparison(null); setRevisionDraft(value); setError('');
+  }
+  function clearDrafts() { invalidate(); setSource(''); setRevisionDraft(''); }
   function changeSource(value: string) { invalidate(); setSource(value); }
   function changeTerms(value: string) { invalidate(); setTerms(value); }
   function changeLanguage(value: Language) { invalidate(); setLanguage(value); }
@@ -45,7 +63,8 @@ export function useWorkbench() {
   }
   const output = manualOutput ?? report?.output ?? '';
   const manualRevision: ManualRevision | null = manualOutput === null ? null : { output: manualOutput, audit: manualAudit, status: manualAudit ? 'checked' : 'needs_recheck' };
-  const tooLong = Array.from(source).length > 12000;
+  const tooLong = Array.from(source).length > 12000 || comparing && Array.from(revisionDraft).length > 12000;
+  const protectedTerms = terms.split(/\r?\n/).map(term => term.trim()).filter(Boolean);
 
   async function run<T>(kind: 'rewrite' | 'detector' | 'import' | 'check', action: (signal: AbortSignal) => Promise<T>, accept: (value: T) => void) {
     cancel(); const current = revision.current; const controller = new AbortController(); active.current = controller;
@@ -55,18 +74,24 @@ export function useWorkbench() {
     finally { if (current === revision.current) { setBusy(null); active.current = null; } }
   }
   async function recheckDraft() {
-    if (!report || manualOutput === null || !output.trim() || busy) return;
-    setManualAudit(null);
-    await run('check', signal => request<Audit>('/api/check', { source, candidate: output, protected_terms: terms.split(/\r?\n/).map(term => term.trim()).filter(Boolean) }, signal), value => {
+    const candidate = comparing ? revisionDraft : output;
+    if (!source.trim() || !candidate.trim() || tooLong || busy) return;
+    if (!comparing && (!report || manualOutput === null)) return;
+    if (comparing) setComparison(null);
+    else setManualAudit(null);
+    await run('check', signal => request<Audit>('/api/check', { source, candidate, protected_terms: protectedTerms }, signal), value => {
       if (!value || typeof value.blocked !== 'boolean' || !Array.isArray(value.issues) || value.requires_review !== true) throw new Error(t.invalidResponse);
-      setManualAudit(value);
+      if (comparing) {
+        if (!isDocumentAudit(value)) throw new Error(t.invalidResponse);
+        setComparison(value);
+      } else setManualAudit(value);
     });
   }
 
   async function rewrite() {
     if (!source.trim() || tooLong || busy) return;
     invalidate();
-    await run('rewrite', signal => request<RewriteReport>('/api/rewrite', { text: source, language, candidates, protected_terms: terms.split(/\r?\n/).map(term => term.trim()).filter(Boolean) }, signal), value => {
+    await run('rewrite', signal => request<RewriteReport>('/api/rewrite', { text: source, language, candidates, protected_terms: protectedTerms }, signal), value => {
       if (typeof value.output !== 'string' || !Array.isArray(value.segments) || value.source !== source) throw new Error(t.invalidResponse);
       setReport(value);
     });
@@ -76,12 +101,19 @@ export function useWorkbench() {
     setDetectorReport(null); setImported(false);
     await run('detector', signal => request<DetectorReport>('/api/detect', { source, candidate: output, consent: true }, signal), value => setDetectorReport(value));
   }
-  async function importSource(file?: File) {
+  async function importDraft(file?: File, target: 'source' | 'revision' = 'source') {
     if (!file) return;
-    invalidate(); const current = revision.current;
+    if (target === 'source') invalidate();
+    else { cancel(); setComparison(null); }
+    const current = revision.current;
     if (!/\.(txt|md)$/i.test(file.name)) { setError(t.fileType); return; }
     if (file.size > 102400) { setError(t.importSize); return; }
-    try { const text = await readUtf8(file); if (current === revision.current) setSource(text); }
+    try {
+      const text = await readUtf8(file);
+      if (current !== revision.current) return;
+      if (target === 'revision') changeRevision(text);
+      else changeSource(text);
+    }
     catch { if (current === revision.current) setError(t.fileEncoding); }
   }
   async function importDetector(file?: File) {
@@ -101,6 +133,12 @@ export function useWorkbench() {
     } catch (failure) { if (current === revision.current) setError(failure instanceof Error && failure.message === t.invalidReport ? failure.message : t.invalidReport); }
   }
 
-  return { t, locale, setLocale, language, changeLanguage, source, changeSource, output, changeOutput, manualRevision, recheckDraft, terms, changeTerms, candidates, changeCandidates, health, connectionError, refreshHealth, report, detectorReport, imported, consent, setConsent, busy, error: tooLong ? t.limit : error, tooLong, rewrite, detect, importSource, importDetector, cancel };
+  return {
+    t, locale, setLocale, language, changeLanguage, source, changeSource, output, changeOutput,
+    manualRevision, recheckDraft, terms, changeTerms, candidates, changeCandidates, health,
+    connectionError, refreshHealth, report, detectorReport, imported, consent, setConsent, busy,
+    error: tooLong ? t.limit : error, tooLong, rewrite, detect, importDraft, importDetector, cancel,
+    comparing, switchMode, revisionDraft, changeRevision, comparison, protectedTerms, clearDrafts,
+  };
 }
 export type Workbench = ReturnType<typeof useWorkbench>;

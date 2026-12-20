@@ -9,9 +9,9 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from .guards import audit
 from .model import create_model
 from .pipeline import Rewriter
+from .review import check_documents
 from .settings import default_language
 
 
@@ -72,7 +72,7 @@ def main(argv=None):
             return 0
         source = read_document(args.source)
         if args.command == "check":
-            result = audit(source, read_document(args.candidate), args.keep)
+            result = check_documents(source, read_document(args.candidate), args.keep)
             print(result.model_dump_json(indent=2))
             return 2 if result.blocked else 0
         targets = [args.output] + ([args.report] if args.report else [])

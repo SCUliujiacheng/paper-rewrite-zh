@@ -1,11 +1,34 @@
 import type { Copy } from '../i18n';
 import { reportCopy } from '../report-copy';
-import type { Audit, Language, RewriteReport } from '../types';
+import type { Audit, Issue, Language, RewriteReport } from '../types';
 import { Diff } from './Diff';
 
 function literal(value: unknown) { return typeof value === 'string' ? value : JSON.stringify(value); }
+
+function evidence(issue: Issue) {
+  const raw = [literal(issue.before), literal(issue.after)];
+  if (issue.code === 'invalid_output' || issue.code === 'structure_changed') return raw;
+  try {
+    const [before, after] = raw.map(value => JSON.parse(value));
+    if (![before, after].every(counts => counts && typeof counts === 'object' &&
+      !Array.isArray(counts) && Object.values(counts).every(Number.isInteger))) return raw;
+    const changed = (counts: Record<string, number>, other: Record<string, number>) =>
+      Object.entries(counts)
+        .filter(([key, count]) => !Object.hasOwn(other, key) || other[key] !== count)
+        .map(([key, count]) => count === 1 ? key : key + ' × ' + count).join(' · ') || '—';
+    return [changed(before, after), changed(after, before)];
+  } catch { return raw; }
+}
 export function Issues({ audit, t, locale }: { audit: Audit; t: Copy; locale: Language }) {
-  return audit.issues.length ? <ul className="issues">{audit.issues.map((issue, index) => <li key={index}><strong>{reportCopy(locale, 'issues', issue.code)}</strong><span className="severity">{reportCopy(locale, 'severity', issue.severity)}</span><div><span>{literal(issue.before)}</span><span aria-hidden="true"> → </span><span>{literal(issue.after)}</span></div></li>)}</ul> : <p className="muted audit-note">{t.noIssues}</p>;
+  if (!audit.issues.length) return <p className="muted audit-note">{t.noIssues}</p>;
+  return <ul className="issues">{audit.issues.map((issue, index) => {
+    const [before, after] = evidence(issue);
+    return <li key={index}>
+      <strong>{reportCopy(locale, 'issues', issue.code)}</strong>
+      <span className="severity">{reportCopy(locale, 'severity', issue.severity)}</span>
+      <div><span>{before}</span><span> → </span><span>{after}</span></div>
+    </li>;
+  })}</ul>;
 }
 
 export function ContentChecks({ report, t, locale }: { report: RewriteReport | null; t: Copy; locale: Language }) {

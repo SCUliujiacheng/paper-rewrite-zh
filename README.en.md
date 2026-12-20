@@ -11,6 +11,7 @@ Rewriting a paragraph should not quietly change a measurement or turn a tentativ
 ## What it does
 
 - Chinese and English TXT / Markdown input, side-by-side editing and review.
+- **Compare drafts** checks two existing texts locally without model weights. Inspect changed paragraphs, filter those with findings and export the checked pair as JSON.
 - Verbatim terminology, numeric/unit and citation checks, formula and URL protection. Any issue, including a warning, withholds the candidate from automatic selection.
 - Edit the revision and run a fresh check. The export keeps the original model report separate from a `manual_revision` record.
 - Preserved headings, tables, code and reference sections. TXT and JSON exports include reviewable results.
@@ -24,9 +25,9 @@ Available local backends are the existing [humanizer model](https://huggingface.
 
 The release ZIP includes a prebuilt frontend and does not require Node.js. See [download instructions](docs/downloads.md). The steps below are for a Git checkout.
 
-Install Python 3.12, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Node.js 22.20 or a newer 22.x release. Install the model separately using [the setup guide](docs/model-setup.en.md); it needs several GB of storage and additional runtime memory.
+Install Python 3.12, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Node.js 22.20 or a newer 22.x release. For model rewriting, also follow [the model setup guide](docs/model-setup.en.md). Comparing existing drafts only needs the local workbench.
 
-Start the local Qwen model at `http://127.0.0.1:8091` following the setup guide, then run from the repository root:
+Run these commands from the repository root. For generation, start Qwen at `http://127.0.0.1:8091`.
 
 ```sh
 uv sync --locked --python 3.12
@@ -36,6 +37,12 @@ uv run paper-rewrite serve --backend qwen --open
 ```
 
 Open `http://127.0.0.1:8765`. Try the built-in sample before importing your draft. The interface has Chinese and English controls; interface language and draft language are independent.
+
+### Check existing drafts
+
+Choose **Compare drafts**, then paste or import two UTF-8 TXT or Markdown files. Optionally enter one protected term per line. Click **Check drafts** to see changes and filter flagged paragraphs. Editing either text or the terms invalidates the report. The JSON export includes both full texts, terms, checks and hashes. Keep it private.
+
+The CLI `check` command and manual rechecks use the same rules. Blocks are paired in order, including headings, code and references. This flags measurements or citations swapped across paragraphs even when document totals match. If block counts, protected-block positions or processing limits prevent pairing, the report warns that only whole-document checks ran. Verify reordering, changes within a paragraph and meaning manually.
 
 Limits: 12000 characters per document, 60 paragraphs, 1000 characters per prose paragraph. Up to three candidates per paragraph; the default is two. The first changed candidate with no audit issues is selected. These rules are conservative and may also flag valid paraphrases. There is no automatic paid detector loop. Word and PDF import are not supported.
 

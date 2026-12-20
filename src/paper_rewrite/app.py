@@ -13,9 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .detectors import GPTZeroDetector, validate_manual_report
-from .guards import audit
 from .model import create_model
 from .pipeline import Rewriter
+from .review import check_documents
 from .settings import default_language
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=12000)]
@@ -163,7 +163,7 @@ def create_app(*, model=None, detector=None) -> FastAPI:
 
     @app.post("/api/check")
     async def check(body: CheckRequest):
-        return audit(body.source, body.candidate, body.protected_terms)
+        return check_documents(body.source, body.candidate, body.protected_terms)
 
     @app.post("/api/detect")
     async def detect(body: DetectRequest, request: Request):
