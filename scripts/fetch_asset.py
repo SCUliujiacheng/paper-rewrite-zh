@@ -33,18 +33,20 @@ def _identity(path: Path) -> tuple[int, int] | None:
     return (path.stat().st_size, path.stat().st_mtime_ns) if path.exists() else None
 
 
-def _retry_after_seconds(value: str | None) -> float | None:
+def _retry_after(value: str | None) -> tuple[float | None, float]:
+    """Return the elapsed delay and, for HTTP dates, the absolute deadline."""
     if value is None:
-        return None
+        return None, 0.0
     if value.strip().isdigit():
-        return float(value.strip())
+        return float(value.strip()), 0.0
     try:
         deadline = parsedate_to_datetime(value)
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=UTC)
-        return max(0.0, deadline.timestamp() - time.time())
+        timestamp = deadline.timestamp()
+        return max(0.0, timestamp - time.time()), timestamp
     except (TypeError, ValueError, OverflowError):
-        return None
+        return None, 0.0
 
 
 def download_asset(
@@ -139,6 +141,7 @@ def download_asset(
 
     cooldown_lock = threading.Lock()
     cooldown_until = 0.0
+    http_deadline = 0.0
     stop_download = threading.Event()
     fatal_error: BaseException | None = None
 
@@ -150,17 +153,27 @@ def download_asset(
         stop_download.set()
 
     def wait_for_cooldown() -> None:
+        nonlocal http_deadline
         while True:
             if stop_download.is_set():
                 raise RuntimeError("Download stopped after range failure; verified parts retained")
             with cooldown_lock:
                 delay = cooldown_until - time.monotonic()
+                if delay <= 0 and http_deadline:
+                    # Wall time and monotonic ticks have different resolutions on
+                    # Windows. Recheck the absolute HTTP date before sending, but
+                    # stop if a clock rollback would stall the download.
+                    delay = http_deadline - time.time()
+                    if delay <= 0:
+                        http_deadline = 0.0
+                    elif delay > 1 or time.monotonic() >= cooldown_until + 1:
+                        raise ValueError("Clock changed while waiting for Retry-After")
             if delay <= 0:
                 return
             time.sleep(min(delay, 1))
 
     def fetch_part(start: int, end: int) -> int:
-        nonlocal cooldown_until
+        nonlocal cooldown_until, http_deadline
         if stop_download.is_set():
             raise RuntimeError("Download stopped after range failure; verified parts retained")
         path = part_path(start)
@@ -214,7 +227,7 @@ def download_asset(
                 if isinstance(error, HTTPError):
                     try:
                         if rate_limited:
-                            retry_after = _retry_after_seconds(error.headers.get("Retry-After"))
+                            retry_after, deadline = _retry_after(error.headers.get("Retry-After"))
                             if retry_after is not None:
                                 delay = retry_after
                             if delay > 60:
@@ -226,6 +239,7 @@ def download_asset(
                                 raise failure from error
                             with cooldown_lock:
                                 cooldown_until = max(cooldown_until, time.monotonic() + delay)
+                                http_deadline = max(http_deadline, deadline)
                     finally:
                         error.close()
                 if attempt == retries or stop_download.is_set():

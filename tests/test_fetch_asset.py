@@ -260,6 +260,53 @@ def test_honors_retry_after_http_date(asset_server, tmp_path):
     assert state["request_times"][1][1] >= parsedate_to_datetime(state["retry_after"]).timestamp()
 
 
+@pytest.mark.parametrize("lag", [1 / 64, 10])
+def test_recheck_http_date_if_wall_clock_lags_elapsed_time(
+    asset_server, tmp_path, monkeypatch, lag
+):
+    url, data, state = asset_server
+    state["mode"] = "retry_after_429"
+    deadline = datetime(2026, 1, 2, tzinfo=UTC)
+    state["retry_after"] = format_datetime(deadline, usegmt=True)
+
+    class Clock:
+        elapsed = 0.0
+
+        def monotonic(self):
+            return self.elapsed
+
+        def time(self):
+            return deadline.timestamp() - 2 + self.elapsed - (lag if self.elapsed else 0)
+
+        def sleep(self, seconds):
+            self.elapsed += seconds
+            assert self.elapsed < 4, "must not hang if the system clock moves backwards"
+
+    clock = Clock()
+    monkeypatch.setattr(fetch, "time", clock)
+    target = tmp_path / "asset.bin"
+
+    def download():
+        fetch.download_asset(
+            url,
+            target,
+            len(data),
+            hashlib.sha256(data).hexdigest(),
+            part_size=len(data),
+            workers=1,
+            retries=1,
+        )
+
+    if lag > 1:
+        with pytest.raises(ValueError, match="Retry-After"):
+            download()
+        assert len(state["request_times"]) == 1 and not target.exists()
+    else:
+        download()
+        assert target.read_bytes() == data
+        assert clock.time() >= deadline.timestamp()
+
+
 def test_huge_retry_after_fails_without_an_early_retry(asset_server, tmp_path):
     url, data, state = asset_server
     state["mode"] = "retry_after_429"
