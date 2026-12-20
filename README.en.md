@@ -59,7 +59,7 @@ Reordered values and citations within a paragraph can trigger warnings even when
 
 1. Keep the original. In **Word copy → Choose Word file**, open a trusted, unencrypted, macro-free `.docx`. The complete file goes to the local service for inspection and export, including any comments, metadata and external links. The copy keeps those parts. Review them before sharing.
 2. Select an editable paragraph and type into **Revised text**. Manual editing and export work with the model offline. To request a suggestion, set the text language and protected terms. **Suggest rewrite** sends only the selected original paragraph and terms to the configured model. Review the result and choose **Apply suggestion** to use it.
-3. Before refreshing or leaving, use **Save paragraph edits**. This plaintext JSON contains revisions, terms, language and an original-file fingerprint. Keep it private. To resume, reopen the **exact same original file** and use **Load paragraph edits**. Even a Word resave may change its fingerprint. Other modes’ drafts and reload recovery exclude this workspace.
+3. Before refreshing or leaving, use **Save paragraph edits**. This plaintext JSON contains revisions, pending suggestions, queued paragraph IDs, terms, language and an original-file fingerprint. Keep it private. To resume, reopen the **exact same original file** and use **Load paragraph edits**. Even a Word resave may change its fingerprint. Other modes’ drafts and reload recovery exclude this workspace.
 4. Choose **Export formatted copy**. If checks flag changes, review each affected paragraph and correct it or choose **Confirm export** to proceed. Open the new `-revised.docx` and verify wording, page breaks, field results, numbering and references. Text length can change pagination.
 
 The editor replaces text in top-level body paragraphs with uniform run formatting. It retains paragraph and run properties. Tables, pictures, fields, hyperlinks, tracked edits, mixed formatting and recognized reference sections stay locked. Locked previews are abbreviated. Edit those items in Word. Use the text modes below for excerpts from unsupported documents. This tool does not create tracked changes or reproduce Word’s page layout on screen.
@@ -67,6 +67,13 @@ The editor replaces text in top-level body paragraphs with uniform run formattin
 Limits are 12 MiB per DOCX, 48 MiB expanded, 2,048 archive entries, 4 MiB body XML and 5,000 top-level blocks. Use one non-empty line per edit, up to 12,000 characters without tabs. Suggestions accept up to 1,000 characters per original paragraph. The edits file limit is 4 MiB. Encrypted, macro-enabled, digitally signed or malformed packages may be rejected.
 
 Use Word itself to edit documents with editing protection or Track Changes turned on. The copy editor refuses these settings to avoid untracked edits.
+
+#### Review several paragraphs together
+
+- Set the text language and terms first. Open **Batch rewrite** and tick the paragraph numbers, or choose **Select all eligible** across pages. The list excludes locked and edited paragraphs, pending suggestions and source paragraphs over 1,000 characters.
+- Choose **Generate selected**. Each request sends one original paragraph and its terms to the configured model in document order. You can keep editing other paragraphs. **Pause** interrupts the current request. **Resume** retries unfinished work. Switching modes pauses a running batch. **Cancel batch** clears the remaining selection and keeps finished suggestions. If generation stops unexpectedly, reconnect the model and resume.
+- **Review pending** shows the original and the suggestion together. **Apply and review next** checks one suggestion and continues. **Next suggestion** leaves it pending. **Dismiss suggestion** removes it. The app asks before replacing manual edits and rechecks the text against current terms, numbers and citations before applying. Review any paragraphs without usable suggestions under **Review retained text**.
+- **Save paragraph edits** also includes pending suggestion text and unfinished paragraph IDs. After loading, choose **Resume** when ready. Earlier paragraph drafts still open. Generation history and rejected attempts stay in the current page. Only accepted suggestions and manual edits appear in the exported Word copy.
 
 ### Text-only import and export in the other modes
 

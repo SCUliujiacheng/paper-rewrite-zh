@@ -33,11 +33,21 @@ beforeEach(()=>{
     if(path==='/api/docx/inspect')return Response.json(info);
     if(path==='/api/docx/revise')return failExport ? Response.json({detail:'word_mismatch'},{status:422})
       : Response.json({content:btoa('PKcopy'),findings:[]});
-    if(path==='/api/rewrite')return Response.json({source:data.text,output:'Trial reached 5% [1].',status:'completed',
-      elapsed_seconds:1,model:'synthetic',segments:[],warnings:[],requires_review:true});
+    if(path==='/api/rewrite')return rewrite(data.text);
+    if(path==='/api/check')return Response.json({blocked:false,issues:[],requires_review:true});
     return Response.json({detail:'unknown'},{status:404});
   }));
 });
+
+function rewrite(source:string) {
+  return Response.json({source,output:source===info.blocks[1].text?'Trial reached 5% [1].':'Further data.',
+    status:'completed',elapsed_seconds:1,model:'synthetic',segments:[],warnings:[],requires_review:true});
+}
+const generations=()=>requests.filter(r=>r.path==='/api/rewrite').map(r=>r.data.text);
+async function selectAll() {
+  await userEvent.click(screen.getByText('批量改写'));
+  await click('全选可用段落');
+}
 
 async function open(){
   render(<App />);
@@ -67,8 +77,141 @@ it('sends a single selected paragraph for generation and waits for acceptance',a
   expect(requests.at(-1)?.data.text).toBe(info.blocks[1].text);
   expect(screen.getByLabelText('修订文字')).toHaveValue(info.blocks[1].text);
   await click('采用建议');
-  expect(screen.getByLabelText('修订文字')).toHaveValue('Trial reached 5% [1].');
+  await waitFor(()=>expect(screen.getByLabelText('修订文字')).toHaveValue('Trial reached 5% [1].'));
   expect(downloads).toHaveLength(0);
+});
+
+it('queues only eligible paragraphs, reviews each and exports only accepted work',async()=>{
+  await open();await selectAll();
+  expect(screen.getAllByRole('checkbox',{name:/选择段落 /})).toHaveLength(2);
+  await click('逐段生成');
+  await screen.findByText('批次已处理');
+  expect(generations()).toEqual(['Trial 5% [1].','More data.']);
+  expect(screen.getByRole('button',{name:'导出原格式副本'})).toBeDisabled();
+  await click('采用并查看下一条');
+  await waitFor(()=>expect(screen.getByLabelText('选择段落')).toHaveValue('4'));
+  expect(screen.getByLabelText('修订文字')).toHaveValue('More data.');
+  await click('舍弃建议');
+  await click('导出原格式副本');
+  expect(requests.at(-1)?.data.edits).toEqual([{id:2,text:'Trial reached 5% [1].'}]);
+});
+
+it('does not override manual work even when a suggestion arrived before typing',async()=>{
+  await open();set('修订文字','Manual');
+  await selectAll();await click('逐段生成');
+  await screen.findByText('批次已处理');
+  expect(generations()).toEqual(['More data.']);
+  set('选择段落','4');set('修订文字','Second manual edit');
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  await click('采用建议');
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Second manual edit');
+  await click('导出原格式副本');
+  expect(requests.at(-1)?.data.edits).toEqual([{id:2,text:'Manual'},{id:4,text:'Second manual edit'}]);
+});
+
+it('runs one request at a time, pauses immediately and ignores a late answer after cancel',async()=>{
+  await open();await selectAll();
+  let finish:(value:Response)=>void=()=>{};
+  const waiting = new Promise<Response>(resolve=>{finish=resolve;});
+  vi.mocked(fetch).mockReturnValueOnce(waiting);
+  await click('逐段生成');
+  const first = vi.mocked(fetch).mock.calls.at(-1)![1]?.signal;
+  expect(first?.aborted).toBe(false);
+  expect(generations()).toEqual([]);
+  await click('暂停');
+  expect(first?.aborted).toBe(true);
+  vi.mocked(fetch).mockResolvedValueOnce(rewrite(info.blocks[1].text)).mockReturnValueOnce(waiting);
+  await click('继续生成');
+  await screen.findByRole('button',{name:'采用建议'});
+  await click('取消批次');
+  finish(rewrite(info.blocks[3].text));
+  set('选择段落','4');
+  expect(screen.queryByRole('button',{name:'采用建议'})).not.toBeInTheDocument();
+  set('选择段落','2');
+  expect(screen.getByRole('button',{name:'采用建议'})).toBeInTheDocument();
+});
+
+it('saves pending suggestions and unfinished work after a failure, and rechecks restored text',async()=>{
+  await open();await selectAll();
+  vi.mocked(fetch).mockResolvedValueOnce(rewrite(info.blocks[1].text)).mockRejectedValueOnce(new Error('offline'));
+  await click('逐段生成');
+  await screen.findByText(/生成中断/);
+  await click('保存段落草稿');
+  const data=JSON.parse(await downloads[0].text());
+  expect(data.edits).toEqual([]);
+  expect(data.queued).toEqual([4]);
+  expect(data.proposals).toEqual([{id:2,text:'Trial reached 5% [1].'}]);
+  await click('关闭文档');
+  file('打开原格式 Word 文件');await screen.findByLabelText('修订文字');
+  file('打开段落草稿文件','work.json',JSON.stringify(data));
+  await screen.findByRole('button',{name:'继续生成'});
+  expect(generations()).toEqual([]);
+  await click('继续生成');await screen.findByText('批次已处理');
+  expect(generations()).toEqual(['More data.']);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({blocked:true,requires_review:true,
+    issues:[{code:'numbers',severity:'error',before:'5%',after:'7%'}]}));
+  await click('采用建议');
+  await screen.findByText('数字或单位发生变化');
+  expect(screen.getByLabelText('修订文字')).toHaveValue(info.blocks[1].text);
+  expect(screen.getByRole('button',{name:'导出原格式副本'})).toBeDisabled();
+});
+
+it('stops computation on tab change and discards stale answers when replacing files',async()=>{
+  await open();await selectAll();
+  vi.mocked(fetch).mockReturnValueOnce(new Promise(()=>{}));
+  await click('逐段生成');
+  const first = vi.mocked(fetch).mock.calls.at(-1)![1]?.signal;
+  await click('双稿核对');
+  expect(first?.aborted).toBe(true);
+  await click('Word 原格式');
+  expect(screen.getByRole('button',{name:'继续生成'})).toBeInTheDocument();
+  file('打开原格式 Word 文件','second.docx');
+  await screen.findByText('second.docx');
+  expect(screen.queryByRole('button',{name:'继续生成'})).not.toBeInTheDocument();
+});
+
+it('shows retained originals separately and makes risky results unavailable',async()=>{
+  await open();await selectAll();
+  const report=await rewrite(info.blocks[1].text).json();
+  report.status='unchanged';report.output=report.source;
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(report));
+  await click('逐段生成');await screen.findByText('批次已处理');
+  expect(screen.getByRole('button',{name:'查看保留原文 · 1'})).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'采用建议'})).not.toBeInTheDocument();
+  await click('查看待核对建议 · 1');
+  expect(screen.getByLabelText('选择段落')).toHaveValue('4');
+  await click('查看保留原文 · 1');
+  expect(screen.getByLabelText('选择段落')).toHaveValue('2');
+});
+
+it('keeps manual typing during a slow acceptance check, even if that check finally passes',async()=>{
+  await open();await click('生成本段建议');
+  await screen.findByRole('button',{name:'采用建议'});
+  let resolve:(v:Response)=>void=()=>{};
+  vi.mocked(fetch).mockReturnValueOnce(new Promise(r=>{resolve=r;}));
+  set('保留原样的术语（每行一个）','Trial');
+  await click('采用建议');
+  const init=vi.mocked(fetch).mock.calls.at(-1)![1];
+  expect(JSON.parse(init?.body as string).protected_terms).toEqual(['Trial']);
+  set('修订文字','Manual version');
+  expect(init?.signal?.aborted).toBe(true);
+  resolve(Response.json({requires_review:true,blocked:false,issues:[]}));
+  await click('导出原格式副本');
+  expect(requests.at(-1)?.data.edits).toEqual([{id:2,text:'Manual version'}]);
+});
+
+it('continues reading legacy drafts and rejects saved jobs for locked or duplicate IDs',async()=>{
+  await open();
+  const data={format:'paper-rewrite/paragraphs-v1',sha256:info.sha256,language:'zh',terms:'',
+    edits:[{id:2,text:'Earlier edit'}]};
+  file('打开段落草稿文件','v1.json',JSON.stringify(data));
+  await waitFor(()=>expect(screen.getByLabelText('修订文字')).toHaveValue('Earlier edit'));
+  for (const queued of [[3],[4,4],[2]]) {
+    file('打开段落草稿文件','v2.json',JSON.stringify({...data,format:'paper-rewrite/paragraphs-v2',queued,proposals:[]}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('草稿');
+    expect(screen.getByLabelText('修订文字')).toHaveValue('Earlier edit');
+  }
+  expect(generations()).toEqual([]);
 });
 
 it('retains work after export errors and rejects a draft from another file',async()=>{
