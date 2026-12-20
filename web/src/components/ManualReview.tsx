@@ -9,7 +9,7 @@ export function ManualReview({ work }: { work: Workbench }) {
   return <>
     <section className="manual-review" aria-labelledby="manual-review-title">
       <h3 id="manual-review-title">{t.manualReviewTitle}</h3>
-      <p className="muted">{t.manualReviewNote}</p>
+      <p className="muted">{work.report ? t.manualReviewNote : t.detachedNote}</p>
       {manualRevision.audit && isDocumentAudit(manualRevision.audit)
         ? <DocumentReview work={work} audit={manualRevision.audit} />
         : <>
@@ -18,6 +18,6 @@ export function ManualReview({ work }: { work: Workbench }) {
             : <p className="needs-recheck" role="status">{t.needsRecheck}</p>}
         </>}
     </section>
-    <h3 className="generation-record-label">{t.originalGeneration}</h3>
+    {work.report && <h3 className="generation-record-label">{t.originalGeneration}</h3>}
   </>;
 }

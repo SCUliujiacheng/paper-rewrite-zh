@@ -131,11 +131,19 @@ it('exports current manual text and preserves the untouched generated report in 
   expect(JSON.parse(await read(blobs[2])).manual_revision).toEqual({ output: '人工修订5次。', status: 'checked', audit: cleanAudit });
 });
 
-it('clears manual draft and check when source or protected terms change', async () => {
+it('keeps manual text while dropping stale checks after terms or source change', async () => {
   await generate(); edit('人工修订5次。');
+  await userEvent.click(screen.getByRole('button', { name: '重新核对' }));
   fireEvent.change(screen.getByLabelText('保留原样的术语（每行一个）'), { target: { value: 'new term' } });
-  expect(screen.getByLabelText('改写稿')).toHaveValue('');
-  expect(screen.queryByRole('region', { name: '人工修订核对' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('改写稿')).toHaveValue('人工修订5次。');
+  expect(screen.queryByText('已改写')).not.toBeInTheDocument();
+  expect(screen.getByRole('region', {name:'人工修订核对'})).toHaveTextContent('请重新核对');
+  fireEvent.change(screen.getByLabelText('原文'), { target: { value: '新的原文' } });
+  edit('最新修改');
+  await userEvent.click(screen.getByRole('button', {name:'重新核对'}));
+  expect(calls.filter(call => call.url === '/api/check').at(-1)?.body).toEqual({
+    source:'新的原文', candidate:'最新修改', protected_terms:['new term'],
+  });
 });
 
 it('rejects manual edits beyond 12000 characters and disables actions for blank output', async () => {

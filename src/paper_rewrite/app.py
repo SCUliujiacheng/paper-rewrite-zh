@@ -1,6 +1,7 @@
 """Loopback-only workbench; no manuscript storage, logging, or analytics."""
 
 import asyncio
+import base64
 import os
 from pathlib import Path
 from typing import Annotated, Literal
@@ -17,6 +18,7 @@ from .model import create_model
 from .pipeline import Rewriter
 from .review import check_documents
 from .settings import default_language
+from .word import export_docx, import_docx
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=12000)]
 Term = Annotated[str, StringConstraints(min_length=1, max_length=100)]
@@ -56,6 +58,14 @@ class ImportRequest(RequestModel):
     source: Text
     candidate: Text
     report: dict
+
+
+class WordInput(RequestModel):
+    content: str
+
+
+class WordExport(RequestModel):
+    text: Annotated[str, StringConstraints(min_length=1, max_length=36000)]
 
 
 async def while_connected(request: Request, operation):
@@ -99,10 +109,12 @@ def create_app(*, model=None, detector=None) -> FastAPI:
         if origin and origin != expected:
             return JSONResponse({"detail": "cross_origin_denied"}, status_code=403)
         if request.method in {"POST", "PUT", "PATCH"}:
+            # Only the DOCX import accepts a 4 MiB file in a base64 JSON envelope.
+            limit = 5_600_000 if request.url.path == "/api/docx/import" else 160000
             if request.headers.get("content-type", "").split(";")[0] != "application/json":
                 return JSONResponse({"detail": "json_required"}, status_code=415)
             try:
-                if int(request.headers.get("content-length", "0")) > 160000:
+                if int(request.headers.get("content-length", "0")) > limit:
                     return JSONResponse({"detail": "request_too_large"}, status_code=413)
             except ValueError:
                 return JSONResponse({"detail": "invalid_content_length"}, status_code=400)
@@ -110,7 +122,7 @@ def create_app(*, model=None, detector=None) -> FastAPI:
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
-                if len(body) > 160000:
+                if len(body) > limit:
                     return JSONResponse({"detail": "request_too_large"}, status_code=413)
             request._body = bytes(body)
         response = await call_next(request)
@@ -145,6 +157,21 @@ def create_app(*, model=None, detector=None) -> FastAPI:
             "detector_configured": bool(os.getenv("GPTZERO_API_KEY")),
             "default_language": default_language(),
         }
+
+    @app.post("/api/docx/import")
+    def word_input(body: WordInput):
+        try:
+            return {"text": import_docx(base64.b64decode(body.content, validate=True))}
+        except ValueError as error:
+            code = str(error) if str(error) in {"word_complex", "word_long"} else "word_invalid"
+            raise HTTPException(422, code) from error
+
+    @app.post("/api/docx/export")
+    def word_export(body: WordExport):
+        try:
+            return {"content": base64.b64encode(export_docx(body.text)).decode("ascii")}
+        except ValueError as error:
+            raise HTTPException(422, "word_invalid") from error
 
     @app.post("/api/rewrite")
     async def rewrite(body: RewriteRequest, request: Request):

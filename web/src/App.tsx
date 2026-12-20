@@ -39,7 +39,7 @@ export default function App() {
           : <p className="empty-state">{t.emptyComparison}</p>}
       </section> :
       <section className="review-panel" aria-labelledby="review-title"><h2 id="review-title">{t.reviewTitle}</h2><div className="review-tabs" role="tablist" aria-label={t.reviewTitle}><button id="contents-tab" role="tab" aria-selected={tab === 'contents'} aria-controls="contents-panel" tabIndex={tab === 'contents' ? 0 : -1} onClick={() => setTab('contents')} onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { setTab('detector'); document.getElementById('detector-tab')?.focus(); } }}>{t.contents}</button><button id="detector-tab" role="tab" aria-selected={tab === 'detector'} aria-controls="detector-panel" tabIndex={tab === 'detector' ? 0 : -1} onClick={() => setTab('detector')} onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { setTab('contents'); document.getElementById('contents-tab')?.focus(); } }}>{t.detector}</button></div>
-        <div id={`${tab}-panel`} role="tabpanel" aria-labelledby={`${tab}-tab`}>{tab === 'contents' ? <><ManualReview work={work} /><ContentChecks report={work.report} t={t} locale={work.locale} /></> : <DetectorPanel work={work} />}</div>
+        <div id={`${tab}-panel`} role="tabpanel" aria-labelledby={`${tab}-tab`}>{tab === 'contents' ? <><ManualReview work={work} />{(work.report || !work.manualRevision) && <ContentChecks report={work.report} t={t} locale={work.locale} />}</> : <DetectorPanel work={work} />}</div>
       </section>}
       <footer className="page-footer"><span id="limits">{t.paragraphLimit}</span><span>{t.reviewNotice}</span></footer>
     </main>

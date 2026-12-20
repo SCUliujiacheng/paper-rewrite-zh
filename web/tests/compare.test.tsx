@@ -81,6 +81,7 @@ it('does not publish stale checks or discard the revision when terms change', as
   expect(screen.queryByRole('button', { name: '导出 JSON' })).not.toBeInTheDocument();
 });
 it('imports either draft, rejects oversized text and explicitly clears both drafts', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
   await open();
   fireEvent.change(screen.getByLabelText('导入修订稿文件'), { target: { files: [new File(['new revision'], 'doc.md')] } });
   await waitFor(() => expect(screen.getByLabelText('修订稿')).toHaveValue('new revision'));

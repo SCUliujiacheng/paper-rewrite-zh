@@ -10,7 +10,7 @@ Rewriting a paragraph should not quietly change a measurement or turn a tentativ
 
 ## What it does
 
-- Chinese and English TXT / Markdown input, side-by-side editing and review.
+- Chinese and English TXT, Markdown and simple DOCX body text. Save and reopen drafts, opt into reload recovery and export a new text-only Word document.
 - **Compare drafts** checks two existing texts locally without model weights. Inspect changed paragraphs, filter those with findings and export the checked pair as JSON.
 - Verbatim terminology, numeric/unit and citation checks, formula and URL protection. Any issue, including a warning, withholds the candidate from automatic selection.
 - Edit the revision and run a fresh check. The export keeps the original model report separate from a `manual_revision` record.
@@ -40,11 +40,24 @@ Open `http://127.0.0.1:8765`. Try the built-in sample before importing your draf
 
 ### Check existing drafts
 
-Choose **Compare drafts**, then paste or import two UTF-8 TXT or Markdown files. Optionally enter one protected term per line. Click **Check drafts** to see changes and filter flagged paragraphs. Editing either text or the terms invalidates the report. The JSON export includes both full texts, terms, checks and hashes. Keep it private.
+Choose **Compare drafts**, then paste or import both texts. Optionally enter one protected term per line, up to 30 terms of 100 characters each. Click **Check drafts** to see changes and filter flagged paragraphs. Editing either text or the terms invalidates the report. The JSON export includes both full texts, terms, checks and hashes. Keep it private.
 
 The CLI `check` command and manual rechecks use the same rules. Blocks are paired in order, including headings, code and references. This flags measurements or citations swapped across paragraphs even when document totals match. If block counts, protected-block positions or processing limits prevent pairing, the report warns that only whole-document checks ran. Verify reordering, changes within a paragraph and meaning manually.
 
-Limits: 12000 characters per document, 60 paragraphs, 1000 characters per prose paragraph. Up to three candidates per paragraph; the default is two. The first changed candidate with no audit issues is selected. These rules are conservative and may also flag valid paraphrases. There is no automatic paid detector loop. Word and PDF import are not supported.
+Each draft can contain up to 12000 characters, 60 paragraphs and 1000 characters per prose paragraph. The default is two candidates per paragraph, up to three. The first changed candidate with no audit issues is selected. These rules are conservative and may flag valid paraphrases. There is no automatic paid detector loop.
+
+### Save your work and resume
+
+1. Before leaving, click **Save draft** and verify that your `.paper.json` download completed. It includes all editor text from both modes, including hidden text, protected terms, draft language and candidate count. Keep this plain-text file private. The limit is 1 MB.
+2. Choose **Open draft** to resume. Recheck the text. Draft files exclude prior checks, generation reports and consent to send text externally. Use **Export JSON** separately to retain evidence. Review reports cannot be opened as drafts.
+3. **Restore on reload** optionally stores the draft as plain text in this tab's session storage. It protects against accidental reloads. Closing, restoring or duplicating a tab can lose or copy the session, depending on the browser. Avoid this on shared computers. Turn it off or clear drafts to remove this tab's copy. If saving fails, download a draft file immediately.
+4. Editing the source or terms preserves manual revisions and invalidates old checks. A failed generation retry leaves the previous draft available. Save before confirming a replacement, example or clear action.
+
+### Word and text files
+
+TXT and Markdown accept UTF-8 or UTF-16 with a byte order mark, up to 100 KB in the browser. The local service converts unencrypted `.docx` files in memory. The archive limit is 4 MB and the body XML limit is 2 MB. Paragraphs are separated by blank lines. Recognized Heading 1–6 styles gain Markdown heading markers.
+
+**Keep the original Word document.** Only body text is imported. Formatting, hyperlink destinations, headers, footers and comments are omitted. Unsupported structures including tables, equations, images, auto-numbering, fields and tracked changes may prevent the entire import. Paste the passage instead. Verify the extracted text against the original, especially numbers, citations and superscripts. **Export Word** creates a fresh text-only DOCX with literal Markdown characters. The CLI can also read DOCX and create new Word documents for output paths ending in `.docx`. Legacy DOC and PDF files are unsupported.
 
 ## CLI
 
@@ -57,7 +70,7 @@ Existing output files are not overwritten. Rewrite exit codes: 0 completed, 2 pa
 
 ## Privacy and scope
 
-Drafts are processed between your browser, the local service and the local model. The app does not persist manuscripts, collect analytics or automatically upload text. Exports are saved at your request.
+Drafts are processed between your browser, the local service and the local model. The server does not persist manuscripts, collect analytics or automatically upload text. Browser reload recovery is off by default. Exports are saved at your request.
 
 External comparison requires a server-side `GPTZERO_API_KEY`, explicit consent and a click. It sends both texts to GPTZero and may cost money. Cancellation stops further processing; it cannot recall text already sent. Never put credentials in frontend code or Git.
 

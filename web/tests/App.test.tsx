@@ -83,6 +83,7 @@ describe('workbench behavior', () => {
     expect(screen.getByRole('checkbox')).not.toBeChecked();
   });
   it('imports UTF-8 source and resets previous results', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<App />); await generate();
     const file = new File(['导入的中文稿件。'], '稿件.md', { type: 'text/markdown' });
     fireEvent.change(screen.getByLabelText('导入文本文件'), { target: { files: [file] } });
@@ -140,6 +141,7 @@ describe('workbench behavior', () => {
     expect(calls.find(call => call.url === '/api/detector-report')?.body).toEqual({ source: rewrite.source, candidate: rewrite.output, report: detector });
   });
   it('clears both editors and disables export', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<App />); await generate();
     await userEvent.click(screen.getByRole('button', { name: '清空' }));
     expect(screen.getByLabelText('原文')).toHaveValue('');
@@ -161,11 +163,29 @@ describe('workbench behavior', () => {
     expect(exported.detector_report_origin).toBe('not_run');
     expect(exported.source_sha256).toBe('abc');
   });
-  it('rejects unsupported imported source and removes the old result', async () => {
+  it('rejects unsupported imports without touching the working draft', async () => {
     render(<App />); await generate();
     fireEvent.change(screen.getByLabelText('导入文本文件'), { target: { files: [new File(['wrong file'], 'document.pdf')] } });
     expect(await screen.findByRole('alert')).toHaveTextContent('.txt');
-    expect(screen.getByLabelText('改写稿')).toHaveValue('');
+    expect(screen.getByLabelText('改写稿')).toHaveValue(rewrite.output);
+    expect(screen.getByText('已改写')).toBeInTheDocument();
+  });
+  it('keeps the last manual edit on retry errors and on model failure', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App />); await generate();
+    fireEvent.change(screen.getByLabelText('改写稿'), { target: { value: '我的修改' } });
+    rewriteStatus = 503; rewriteResponse = { detail: 'unavailable' };
+    await userEvent.click(screen.getByRole('button', {name: '开始改写'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('unavailable');
+    expect(screen.getByLabelText('改写稿')).toHaveValue('我的修改');
+    rewriteStatus = 200; rewriteResponse = { ...rewrite, status: 'failed', output: rewrite.source };
+    await userEvent.click(screen.getByRole('button', {name: '开始改写'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('保留');
+    expect(screen.getByLabelText('改写稿')).toHaveValue('我的修改');
+    rewriteResponse = { ...rewrite, warnings: null };
+    await userEvent.click(screen.getByRole('button', {name: '开始改写'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('无效报告');
+    expect(screen.getByLabelText('改写稿')).toHaveValue('我的修改');
   });
   it('rejects malformed imported detector reports', async () => {
     render(<App />); await generate();
@@ -176,6 +196,7 @@ describe('workbench behavior', () => {
     expect(calls.some(call => call.url === '/api/detector-report')).toBe(false);
   });
   it('aborts in-flight generation when imported source replaces the current text', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     pending = true; render(<App />);
     fireEvent.change(screen.getByLabelText('原文'), { target: { value: '旧的原文' } });
     await userEvent.click(screen.getByRole('button', { name: '开始改写' }));
@@ -200,6 +221,23 @@ describe('workbench behavior', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('rate_limited');
     expect(screen.queryByRole('heading', { name: '改写前' })).not.toBeInTheDocument();
   });
+  it('reports malformed detector responses without taking down the editor', async () => {
+    detectorResponse = {...detector, detector: {bad: true}};
+    render(<App />); await generate();
+    await userEvent.click(screen.getByRole('tab', {name:'检测结果'}));
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', {name:'运行外部检测'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('无效报告');
+    expect(screen.getByLabelText('改写稿')).toHaveValue(rewrite.output);
+  });
+  it('refreshes model readiness on return without sending a draft', async () => {
+    render(<App />); await generate();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({...health,model_ready:false})));
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(screen.getByRole('button', {name:'开始改写'})).toBeDisabled());
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['/api/health']);
+    expect(screen.getByLabelText('改写稿')).toHaveValue(rewrite.output);
+  });
   it('round-trips its exported full report through detector hash validation as user supplied', async () => {
     const blobs: Blob[] = [];
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { blobs.push(blob); return 'blob:round-trip'; }, revokeObjectURL: () => {} }));
@@ -221,6 +259,7 @@ describe('workbench behavior', () => {
     expect(calls.some(call => call.url === '/api/detector-report')).toBe(false);
   });
   it('keeps a visible fictional notice beside the example workflow without generating results', async () => {
+    vi.spyOn(window,'confirm').mockReturnValue(true);
     render(<App />);
     expect(screen.getByRole('note')).toHaveTextContent('示例为虚构文本，不代表真实研究结果。');
     await userEvent.click(screen.getByRole('button', { name: '载入示例' }));

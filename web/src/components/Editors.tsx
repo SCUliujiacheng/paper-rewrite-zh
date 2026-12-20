@@ -15,10 +15,21 @@ export function Editors({ work, onReview }: { work: Workbench; onReview: () => v
       </div>
       {work.comparing ? <RevisionEditor work={work} /> : <div className="editor-column output-column">
         <label className="editor-label" htmlFor="output">{t.output}</label>
-        <textarea id="output" className="draft-editor" value={work.output} placeholder={t.outputPlaceholder} readOnly={!report} onChange={event => work.changeOutput(event.target.value)} spellCheck={false} />
-        {report && <>
-          <div className="manual-controls"><span>{work.manualRevision ? t.editedByUser : t.downloadReview}</span>{work.busy === 'check' ? <><span role="status">{t.checkingDraft}</span><button onClick={work.cancel}>{t.cancel}</button></> : <button disabled={!work.manualRevision || !work.output.trim() || !!work.busy} onClick={() => { onReview(); void work.recheckDraft(); }}>{t.recheckDraft}</button>}</div>
-          <div className="export-row"><span>{t.downloadReview}</span><div><button disabled={!work.output.trim()} onClick={() => download(work.output, 'rewrite.txt', 'text/plain;charset=utf-8')}>{t.exportTxt}</button><button onClick={exportReport}>{t.exportJson}</button></div></div>
+        <textarea id="output" className="draft-editor" value={work.output} placeholder={t.outputPlaceholder} readOnly={!report && !work.manualRevision} onChange={event => work.changeOutput(event.target.value)} spellCheck={false} />
+        {(report || work.manualRevision) && <>
+          <div className="manual-controls">
+            <span>{!report ? t.detached : work.manualRevision ? t.editedByUser : t.downloadReview}</span>
+            {work.busy === 'check'
+              ? <><span role="status">{t.checkingDraft}</span><button onClick={work.cancel}>{t.cancel}</button></>
+              : <button disabled={!work.manualRevision || !work.source.trim() || !work.output.trim() || work.tooLong || !!work.busy}
+                onClick={() => { onReview(); void work.recheckDraft(); }}>{t.recheckDraft}</button>}
+          </div>
+          <div className="export-row"><span>{t.downloadReview}</span><div>
+            <button disabled={!work.output.trim()} onClick={() => download(work.output, 'rewrite.txt', 'text/plain;charset=utf-8')}>{t.exportTxt}</button>
+            <button disabled={!work.output.trim() || !!work.busy} onClick={work.exportWord}>{t.exportWord}</button>
+            {report && <button onClick={exportReport}>{t.exportJson}</button>}
+            {!report && work.manualRevision?.audit && <button onClick={() => exportComparison(work, work.output)}>{t.exportJson}</button>}
+          </div></div>
         </>}
       </div>}
     </div>
@@ -29,16 +40,15 @@ export function Editors({ work, onReview }: { work: Workbench; onReview: () => v
   </>;
 }
 
+function exportComparison(work: Workbench, candidate: string) {
+  const audit = work.comparing ? work.comparison : work.manualRevision?.audit;
+  if (!audit) return;
+  const data = { mode: 'comparison', source: work.source, candidate, protected_terms: work.protectedTerms, audit };
+  download(JSON.stringify(data, null, 2), 'comparison.json', 'application/json;charset=utf-8');
+}
+
 function RevisionEditor({ work }: { work: Workbench }) {
   const { t, revisionDraft, comparison } = work;
-  function exportComparison() {
-    if (!comparison) return;
-    const data = {
-      mode: 'comparison', source: work.source, candidate: revisionDraft,
-      protected_terms: work.protectedTerms, audit: comparison,
-    };
-    download(JSON.stringify(data, null, 2), 'comparison.json', 'application/json;charset=utf-8');
-  }
   return <div className="editor-column output-column">
     <label className="editor-label" htmlFor="revision">{t.revision}</label>
     <textarea id="revision" className="draft-editor" value={revisionDraft} spellCheck={false}
@@ -48,8 +58,9 @@ function RevisionEditor({ work }: { work: Workbench }) {
     <div className="export-row">
       <span>{comparison && t.exportNotice}</span>
       <div>
-        <button disabled={!revisionDraft.trim() || work.tooLong} onClick={() => download(revisionDraft, 'revision.txt', 'text/plain;charset=utf-8')}>{t.exportTxt}</button>
-        {comparison && <button onClick={exportComparison}>{t.exportJson}</button>}
+        <button disabled={!revisionDraft.trim()} onClick={() => download(revisionDraft, 'revision.txt', 'text/plain;charset=utf-8')}>{t.exportTxt}</button>
+        <button disabled={!revisionDraft.trim() || !!work.busy} onClick={work.exportWord}>{t.exportWord}</button>
+        {comparison && <button onClick={() => exportComparison(work, revisionDraft)}>{t.exportJson}</button>}
       </div>
     </div>
   </div>;

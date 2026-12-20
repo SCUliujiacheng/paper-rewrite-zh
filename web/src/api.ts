@@ -9,19 +9,44 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   return data as T;
 }
 
-export function readUtf8(file: File): Promise<string> {
+export function readText(file: File, allowUtf16 = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('File read failed'));
     reader.onload = () => {
-      try { resolve(new TextDecoder('utf-8', { fatal: true }).decode(reader.result as ArrayBuffer).replace(/^\uFEFF/, '')); }
+      try {
+        const bytes = new Uint8Array(reader.result as ArrayBuffer);
+        let encoding = 'utf-8';
+        if (allowUtf16 && bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'utf-16le';
+        if (allowUtf16 && bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'utf-16be';
+        resolve(new TextDecoder(encoding, { fatal: true }).decode(bytes));
+      }
       catch (error) { reject(error); }
     };
     reader.readAsArrayBuffer(file);
   });
 }
 
-export function download(content: string, filename: string, type: string) {
+export async function readWord(file: File, signal: AbortSignal) {
+  const content = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('word_invalid'));
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.readAsDataURL(file);
+  });
+  signal.throwIfAborted();
+  const data = await request<{text:string}>('/api/docx/import', {content}, signal);
+  return data.text;
+}
+
+export async function createWord(text: string, signal: AbortSignal) {
+  const data = await request<{content:string}>('/api/docx/export', {text}, signal);
+  const bytes = Uint8Array.from(atob(data.content), c => c.charCodeAt(0));
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('word_invalid');
+  return bytes;
+}
+
+export function download(content: BlobPart, filename: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const anchor = document.createElement('a');
   anchor.href = url; anchor.download = filename; document.body.append(anchor); anchor.click(); anchor.remove();

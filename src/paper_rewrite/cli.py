@@ -13,13 +13,17 @@ from .model import create_model
 from .pipeline import Rewriter
 from .review import check_documents
 from .settings import default_language
+from .word import MAX_ARCHIVE_BYTES, export_docx, import_docx
 
 
 def read_document(path: Path) -> str:
+    if path.suffix.lower() == ".docx":
+        with path.open("rb") as handle:
+            return import_docx(handle.read(MAX_ARCHIVE_BYTES + 1))
     if path.stat().st_size > 100_000:
         raise ValueError("input_file_too_large")
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        return handle.read()
+    raw = path.read_bytes()
+    return raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
 
 
 def main(argv=None):
@@ -34,7 +38,7 @@ def main(argv=None):
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--open", action="store_true")
     serve.add_argument("--backend", choices=["humanizer", "qwen"])
-    check = sub.add_parser("check", help="compare two UTF-8 files without a model")
+    check = sub.add_parser("check", help="compare two text or plain DOCX files without a model")
     check.add_argument("source", type=Path)
     check.add_argument("candidate", type=Path)
     check.add_argument("--keep", action="append", default=[])
@@ -87,8 +91,13 @@ def main(argv=None):
         if result.status == "failed":
             print("model_failed: no rewritten file created", file=sys.stderr)
             return 3
-        with args.output.open("x", encoding="utf-8", newline="") as handle:
-            handle.write(result.output)
+        data = (
+            export_docx(result.output)
+            if args.output.suffix.lower() == ".docx"
+            else result.output.encode("utf-8")
+        )
+        with args.output.open("xb") as handle:
+            handle.write(data)
         if args.report:
             with args.report.open("x", encoding="utf-8") as handle:
                 handle.write(result.model_dump_json(indent=2) + "\n")

@@ -27,6 +27,23 @@ def test_actual_rewrite_route_checks_and_returns_output(client):
     assert response.json()["detector_status"] == "not_run"
 
 
+def test_local_word_file_roundtrip_and_limits(client):
+    exported = client.post("/api/docx/export", json={"text": "α = 5%\n\n中文 🍎"})
+    assert exported.status_code == 200
+    assert exported.headers["cache-control"] == "no-store"
+    imported = client.post("/api/docx/import", json=exported.json())
+    assert imported.json() == {"text": "α = 5%\n\n中文 🍎"}
+    assert client.post("/api/docx/import", json={"content": "@!"}).status_code == 422
+    assert client.post("/api/docx/export", json={"text": "x\u0000y"}).status_code == 422
+    assert client.post("/api/docx/import", json={"content": "a" * 6_000_000}).status_code == 413
+    assert (
+        client.post(
+            "/api/docx/import", json=exported.json(), headers={"Origin": "https://other.example"}
+        ).status_code
+        == 403
+    )
+
+
 def test_cross_origin_cannot_trigger_model_or_read_health(client):
     assert (
         client.post(
