@@ -92,6 +92,11 @@ def check_documents(
     # Retain evidence spanning block boundaries, e.g. a multiline protected term.
     # Where both checks flag the same rule, display the more specific findings.
     located = {issue.code for issue in issues if issue.paragraph is not None}
+    # A cross-paragraph swap is already identified more precisely at each site.
+    if "numbers" in located:
+        located.add("number_order")
+    if "citations" in located:
+        located.add("citation_order")
     issues.extend(
         ReviewIssue(**issue.model_dump())
         for issue in global_result.issues

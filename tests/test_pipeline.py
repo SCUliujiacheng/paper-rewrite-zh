@@ -36,6 +36,14 @@ async def test_all_unsafe_candidates_retain_source_not_fake_success():
     assert result.segments[0].status == "retained"
 
 
+async def test_swapped_measurements_are_never_automatically_used():
+    source = "Group A measured 10%, group B measured 25%."
+    candidate = "Group A measured 25%, group B measured 10%."
+    result = await Rewriter(SequenceModel([candidate])).rewrite(source, "en", [], 1)
+    assert result.output == source
+    assert result.segments[0].attempts[0].audit.issues[0].code == "number_order"
+
+
 async def test_structure_never_sent_and_separator_preserved():
     model = SequenceModel(["本次测试共用20个样本。"])
     result = await Rewriter(model).rewrite(

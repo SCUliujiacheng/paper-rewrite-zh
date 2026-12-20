@@ -202,6 +202,19 @@ def _summary(tokens: list[str]) -> str:
     return json.dumps(dict(Counter(tokens)), ensure_ascii=False, sort_keys=True)
 
 
+def _reordering(code: str, before: list[str], after: list[str]) -> Issue | None:
+    """A reordered list merits review. It does not establish a factual change."""
+    if before == after or Counter(before) != Counter(after):
+        return None
+    changed = [i for i in range(len(before)) if before[i] != after[i]]
+    return Issue(
+        code=code,
+        severity="warning",
+        before=" · ".join(f"#{i + 1} {before[i]}" for i in changed),
+        after=" · ".join(f"#{i + 1} {after[i]}" for i in changed),
+    )
+
+
 def _nested_code(text: str) -> list[str]:
     """Recognize container fences while preserving the original code verbatim."""
     lines = text.splitlines(keepends=True)
@@ -293,6 +306,16 @@ def audit(source: str, candidate: str, protected_terms: list[str] | None = None)
             issues.append(
                 Issue(code=code, severity="error", before=_summary(before), after=_summary(after))
             )
+        elif before != after and code in {"numbers", "citations"}:
+            if code == "numbers":
+                # Avoid a second misleading measurement warning for a citation swap.
+                before = _quantities(_CITATIONS.sub(" ", source))
+                after = _quantities(_CITATIONS.sub(" ", candidate))
+                order = _reordering("number_order", before, after)
+            else:
+                order = _reordering("citation_order", before, after)
+            if order:
+                issues.append(order)
     for code, pattern in (
         ("negation", _NEGATION),
         ("certainty", _CERTAINTY),

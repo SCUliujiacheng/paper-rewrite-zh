@@ -46,6 +46,8 @@ The CLI `check` command and manual rechecks use the same rules. Blocks are paire
 
 Each draft can contain up to 12000 characters, 60 paragraphs and 1000 characters per prose paragraph. The default is two candidates per paragraph, up to three. The first changed candidate with no audit issues is selected. These rules are conservative and may flag valid paraphrases. There is no automatic paid detector loop.
 
+Reordered values and citations within a paragraph can trigger warnings even when the totals match. The numbers after # identify their positions. Please verify which claims they belong to. These warnings prevent automatic acceptance. They cannot detect every change of meaning or a swap of labels that leaves the numbers in the same order.
+
 ### Save your work and resume
 
 1. Before leaving, click **Save draft** and verify that your `.paper.json` download completed. It includes all editor text from both modes, including hidden text, protected terms, draft language and candidate count. Keep this plain-text file private. The limit is 1 MB.
