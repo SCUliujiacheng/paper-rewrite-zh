@@ -68,6 +68,13 @@ Limits are 12 MiB per DOCX, 48 MiB expanded, 2,048 archive entries, 4 MiB body X
 
 Use Word itself to edit documents with editing protection or Track Changes turned on. The copy editor refuses these settings to avoid untracked edits.
 
+#### Find paragraphs and review changes
+
+- Search for a phrase, a citation such as `[12]`, or an exact paragraph number such as `#120`. Search runs in this tab across source paragraphs, edits and pending suggestions. Only the first 150 characters of a locked block are available. Each paragraph appears once. Select a result to jump to it. In the search box, Enter and Shift + Enter move between matching paragraphs.
+- **To do** counts each paragraph once across the queue, unreviewed suggestions, retained originals, unchecked edits and flags. These categories can overlap. Use the filters to narrow the list, then **Back to search** to return from the editor. Searching and filtering leave the queue and export scope unchanged.
+- **Check all edits** applies the same local checks as Word export without downloading a file or calling a model. Inspect **Flagged** to find changes in numbers, citations or negation, invalid edits and rejected suggestions. Changing text invalidates that paragraph’s edit check. Changing protected terms or restoring a draft clears all checks. A clean check still requires human review.
+- A retained original can have a failed or risky generation attempt. Inspect the candidate history before closing its record. Closing the record does not change the paragraph. Export always checks the current edits again, including paragraphs outside the filter.
+
 #### Optional Word autosave
 
 - The default is off. Choose **Enable local autosave** for an open original in a recent Chrome or Edge browser. Wait for **Saved locally** and the timestamp before leaving. Changes still marked as saving can be lost. Keep a separate downloaded copy.

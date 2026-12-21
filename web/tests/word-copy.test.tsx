@@ -437,3 +437,119 @@ it('does not write a delayed snapshot after the document closes',async()=>{
   write();
   expect(saved()).toBeNull();
 });
+
+const finding={blocked:true,requires_review:true,issues:[{code:'numbers',severity:'error',before:'5%',after:'7%'}]};
+const locate=(id:number)=>screen.getByRole('button',{name:new RegExp('^定位段落 '+id+' ·')});
+
+it('finds literal original, revision, proposal and locked-preview text without sending a search',async()=>{
+  await open();
+  set('修订文字','Local '+'x'.repeat(84)+' [Find.Me]');
+  set('选择段落','4');
+  await click('生成本段建议');await screen.findByRole('button',{name:'采用建议'});
+  const count=requests.length;
+  set('查找段落','[find.me]');
+  expect(locate(2)).toHaveTextContent('[Find.Me]');
+  await userEvent.click(locate(2));
+  expect(screen.getByLabelText('选择段落')).toHaveValue('2');
+  set('查找段落','FURTHER');
+  await userEvent.click(locate(4));
+  expect(screen.getByRole('button',{name:'采用建议'})).toBeVisible();
+  set('查找段落','#3');
+  fireEvent.keyDown(screen.getByLabelText('查找段落'),{key:'Enter'});
+  expect(screen.getByLabelText('选择段落')).toHaveValue('3');
+  expect(screen.queryByLabelText('修订文字')).toBeNull();
+  set('查找段落','Trial');
+  expect(locate(2)).toHaveTextContent('Trial');
+  await click('已修改 1');
+  expect(locate(2)).toBeVisible();
+  set('查找段落','Further');
+  expect(screen.getByText('没有匹配的段落。')).toBeVisible();
+  await click('清除筛选');
+  expect(screen.getByLabelText('查找段落')).toHaveValue('');
+  expect(requests.length).toBe(count);
+  expect(localStorage.length).toBe(0);
+});
+
+it('checks edits without downloading, preserves other flags, and expires checks on term changes',async()=>{
+  await open();set('修订文字','Trial 7% [1].');
+  set('选择段落','4');set('修订文字','Revised data.');
+  expect(screen.getByRole('button',{name:'待检查 2'})).toBeVisible();
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({content:btoa('PKcopy'),findings:[{id:2,audit:finding}]}));
+  await click('核对全部修改');
+  await click('有风险 1');
+  expect(downloads).toHaveLength(0);
+  expect(screen.queryByRole('button',{name:'确认导出副本'})).toBeNull();
+  set('修订文字','Revised again.');
+  expect(screen.getByRole('button',{name:'待检查 1'})).toBeVisible();
+  await userEvent.click(locate(2));
+  expect(screen.getByText('数字或单位发生变化')).toBeVisible();
+  set('修订文字','Trial reached 5% [1].');
+  expect(screen.getByRole('button',{name:'有风险 0'})).toBeVisible();
+  await click('核对全部修改');
+  await screen.findByRole('button',{name:'待检查 0'});
+  expect(downloads).toHaveLength(0);
+  fireEvent.change(document.querySelector('#word-terms')!,{target:{value:'Trial'}});
+  expect(screen.getByRole('button',{name:'待检查 2'})).toBeVisible();
+  await click('导出原格式副本');await waitFor(()=>expect(downloads).toHaveLength(1));
+  expect(requests.at(-1)?.data.edits).toHaveLength(2);
+});
+
+it('keeps failed suggestion checks visible on return and counts overlapping work once',async()=>{
+  await open();await click('生成本段建议');await screen.findByRole('button',{name:'采用建议'});
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(finding));
+  await click('采用建议');
+  await click('有风险 1');
+  expect(screen.getByRole('button',{name:'待核对 1'})).toBeVisible();
+  expect(screen.getByRole('button',{name:'待处理 1'})).toBeVisible();
+  set('选择段落','4');await userEvent.click(locate(2));
+  expect(screen.getByRole('button',{name:'采用建议'})).toBeDisabled();
+  expect(screen.getByText('数字或单位发生变化')).toBeVisible();
+  await click('舍弃建议');
+  expect(screen.getByRole('button',{name:'待处理 0'})).toBeVisible();
+  expect(screen.getByRole('button',{name:'有风险 0'})).toBeVisible();
+});
+
+it('keeps an incomplete edit visible as a risk and rejects stale check responses',async()=>{
+  await open();set('修订文字','Trial 7% [1].');
+  let finish!:(response:Response)=>void;
+  vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>(resolve=>{finish=resolve;}));
+  await click('核对全部修改');
+  const check=vi.mocked(fetch).mock.calls.at(-1)![1]?.signal;
+  set('修订文字','');
+  expect(check?.aborted).toBe(true);
+  finish(Response.json({content:btoa('PKcopy'),findings:[]}));
+  await click('有风险 1');
+  expect(locate(2)).toBeVisible();
+  expect(screen.getByRole('button',{name:'核对全部修改'})).toBeDisabled();
+  set('修订文字','Pending');
+  expect(screen.getByRole('button',{name:'待检查 1'})).toBeVisible();
+  expect(screen.getByRole('button',{name:'有风险 0'})).toBeVisible();
+  expect(downloads).toHaveLength(0);
+});
+
+it('includes warnings from earlier withheld attempts and closes retained records without editing',async()=>{
+  await open();
+  const report=await rewrite(info.blocks[1].text).json();
+  report.status='unchanged';report.output=report.source;
+  report.segments=[{id:0,original:report.source,output:report.source,status:'retained',
+    audit:{blocked:false,requires_review:true,issues:[]},attempts:[{text:'7%',audit:finding}]}];
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(report));
+  await click('生成本段建议');
+  await click('有风险 1');
+  expect(locate(2)).toBeVisible();
+  await click('已核对，关闭记录');
+  expect(screen.getByRole('button',{name:'待处理 0'})).toBeVisible();
+  expect(screen.getByLabelText('修订文字')).toHaveValue(info.blocks[1].text);
+  expect(downloads).toHaveLength(0);
+});
+
+it('never trusts duplicate findings as a completed check or a downloadable review',async()=>{
+  await open();set('修订文字','Trial 7%.');
+  const entry={id:2,audit:finding};
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({content:btoa('PKcopy'),findings:[entry,entry]}));
+  await click('核对全部修改');
+  expect(await screen.findByRole('alert')).toHaveTextContent('核对失败');
+  expect(screen.getByRole('button',{name:'待检查 1'})).toBeVisible();
+  expect(screen.queryByRole('button',{name:'确认导出副本'})).toBeNull();
+  expect(downloads).toHaveLength(0);
+});

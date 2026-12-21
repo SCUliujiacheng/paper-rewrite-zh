@@ -9,6 +9,7 @@ import type { Audit, Language } from '../types';
 import { ContentChecks, Issues } from './ContentChecks';
 import { Diff } from './Diff';
 import { WordBatch } from './WordBatch';
+import { WordNavigator } from './WordNavigator';
 
 interface Index { sha256: string; blocks: Block[] }
 interface Original extends Index { content: string; name: string; session:number }
@@ -28,11 +29,15 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
   const [terms, setTerms] = useState('');
   const [edits, setEdits] = useState(new Map<number,string>());
   const [pending, setPending] = useState<ExportResult | null>(null);
-  const [blocked,setBlocked] = useState<Audit | null>(null);
+  // An entry with a null value was checked and had no findings. A missing entry needs checking.
+  const [checks,setChecks] = useState(new Map<number,Audit|null>());
+  const [rejected,setRejected] = useState(new Map<number,Audit>());
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const blocks = file?.blocks;
   const selected = blocks?.[index];
+  const blocked = selected && rejected.get(selected.id);
+  const finding = selected && checks.get(selected.id);
   const queue = useWordQueue(active,blocks,edits);
   const suggestion = selected && queue.results.get(selected.id);
   const hasWork = edits.size>0 || queue.ready.length>0 || queue.pending.length>0 || !!terms;
@@ -65,13 +70,26 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
   },[active]);
 
   function cancel() { live.current?.abort(); setBusy(false); }
-  function reset() { cancel(); setError(''); setBlocked(null); setPending(null); }
+  function reset() { cancel(); setError(''); setPending(null); }
+  function resetChecks() { reset(); setChecks(new Map()); setRejected(new Map()); }
   function choose(next:number) {
-    cancel(); setIndex(next); setError(''); setBlocked(null);
+    cancel(); setIndex(next); setError('');
+  }
+  function dismiss(id:number) {
+    setRejected(current=>{
+      if (!current.has(id)) return current;
+      const next=new Map(current); next.delete(id); return next;
+    });
+    queue.dismiss(id);
   }
   function update(text:string) {
     if (!selected || selected.reason) return;
     reset();
+    if (checks.has(selected.id)) {
+      const current=new Map(checks);
+      current.delete(selected.id);
+      setChecks(current);
+    }
     const next = new Map(edits);
     if (text === selected.text) next.delete(selected.id);
     else { next.set(selected.id,text); queue.removeSelection(selected.id); }
@@ -108,13 +126,13 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
       return {name:input.name,content,blocks:info.blocks,sha256:info.sha256};
     }, result => {
       if (!discard()) return;
-      reset(); queue.reset(); setFile({...result,session:++nextSession.current}); setEdits(new Map()); setTerms('');
+      resetChecks(); queue.reset(); setFile({...result,session:++nextSession.current}); setEdits(new Map()); setTerms('');
       setIndex(Math.max(0,result.blocks.findIndex(b => !b.reason)));
     }, t.wordInvalidCopy);
   }
   function restore(next:WordDraft) {
     if (!file || !discard()) return false;
-    reset(); queue.reset(next.queued,next.proposals);
+    resetChecks(); queue.reset(next.queued,next.proposals);
     setEdits(next.edits); setTerms(next.terms); setLanguage(next.language);
     setIndex(file.blocks.findIndex(b => next.selected!==undefined ? b.id===next.selected :
       next.edits.has(b.id) || next.proposals.has(b.id) || b.id===next.queued[0]));
@@ -138,21 +156,27 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
       setPending(null);
     } catch { setError(t.wordExportError); }
   }
-  function prepare() {
+  function prepare(checkOnly=false) {
     if (!file || !edits.size || invalid || badTerms) return;
+    setPending(null);
     void run(signal => request<ExportResult>('/api/docx/revise',{
       content:file.content,sha256:file.sha256,edits:changed,protected_terms:protectedTerms,
     },signal), data => {
-      if (!Array.isArray(data.findings) || !data.findings.every(f => edits.has(f.id) && validAudit(f.audit))) {
+      if (!Array.isArray(data.findings) || !data.findings.every(f => edits.has(f.id) && validAudit(f.audit))
+        || new Set(data.findings.map(f=>f.id)).size!==data.findings.length) {
         throw new Error('invalid_findings');
       }
+      const current=new Map<number,Audit|null>(changed.map(edit=>[edit.id,null]));
+      for (const f of data.findings) current.set(f.id,f.audit);
+      setChecks(current);
+      if (checkOnly) return;
       if (data.findings.length) setPending(data);
       else saveWord(data);
-    },t.wordExportError);
+    },checkOnly?t.wordCheckFailed:t.wordExportError);
   }
   function suggest(single?:Block) {
     if (busy || badTerms || !work.health?.model_ready || (single && !canSuggest(single))) return;
-    setBlocked(null);setError('');
+    setError('');
     void queue.start(language,protectedTerms,single);
   }
   function reviewNext(list:'ready'|'retained',advance=false) {
@@ -172,9 +196,12 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
       source:selected.text,candidate,protected_terms:protectedTerms,
     },signal),audit=>{
       if (!validAudit(audit)) throw new Error('invalid_response');
-      if (audit.blocked || audit.issues.length) { setBlocked(audit); return; }
+      if (audit.blocked || audit.issues.length) {
+        setRejected(previous=>new Map(previous).set(selected.id,audit));
+        return;
+      }
       update(candidate);
-      queue.dismiss(selected.id);
+      dismiss(selected.id);
       if (advance) reviewNext('ready',true);
     },t.requestFailed);
   }
@@ -190,7 +217,7 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
         <button onClick={()=>draft.current?.click()} disabled={processing}>{t.wordLoad}</button>
         <input hidden type="file" ref={draft} aria-label={t.wordDraftFile} accept=".json"
           onChange={e=>{loadEdits(e.target.files?.[0]);e.target.value='';}}/>
-        <button onClick={()=>{if(discard()){reset();queue.reset();setFile(null);setEdits(new Map());setTerms('');}}}>{t.wordClose}</button>
+        <button onClick={()=>{if(discard()){resetChecks();queue.reset();setFile(null);setEdits(new Map());setTerms('');}}}>{t.wordClose}</button>
       </>}
     </div>
     <p className="word-note">{t.wordGuide}</p>
@@ -209,6 +236,9 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
         <div className="report-summary"><strong>{file.name}</strong>
           <span>{t.editable} {available} · {t.locked} {blocks.length-available} · {t.edited} {edits.size}</span>
         </div>
+        <WordNavigator key={file.session} t={t} blocks={blocks} index={index} queue={queue} edits={edits}
+          checks={checks} rejected={rejected} checkAll={()=>prepare(true)} disabled={busy || invalid || badTerms}
+          choose={choose}/>
         <div className="word-nav">
           <button disabled={!index} onClick={()=>choose(index-1)}>{t.wordPrevious}</button>
           <select aria-label={t.wordSwitch} value={selected.id} onChange={e=>choose(e.target.selectedIndex)}>
@@ -223,7 +253,7 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
         {available>0 && <WordBatch key={file.sha256} t={t} queue={queue}
           disabled={busy || !work.health?.model_ready || badTerms} start={()=>suggest()} review={reviewNext}/>}
       </div>
-      {selected.reason ? <div className="word-locked">
+      {selected.reason ? <div className="word-locked" id="word-locked" tabIndex={-1}>
         <strong>{t.locked} · {reasons[selected.reason]}</strong><p>{selected.text}</p>
         <p className="word-note">{t.wordPreview}</p>
       </div> : <div className="editors">
@@ -242,13 +272,17 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
           <label className="editor-label" htmlFor="word-edit">{t.wordInput}</label>
           <textarea className="draft-editor" id="word-edit" value={value} spellCheck={false}
             onChange={e=>update(e.target.value)} />
+          {finding && !pending && <div className="word-finding">
+            <strong>{t.wordFlagged} · {t.paragraph} {selected.id}</strong>
+            <Issues audit={finding} t={t} locale={locale}/>
+          </div>}
           <div className="word-actions">
             <button disabled={!edits.has(selected.id)} onClick={()=>{if(window.confirm(t.wordConfirmChange))update(selected.text);}}>{t.wordRestore}</button>
           </div>
         </div>
       </div>}
       {suggestion && <section className="review-panel word-review">
-        <h2 ref={reviewHeading} tabIndex={-1}>{t.wordSuggested} · {t.paragraph} {selected.id}</h2>
+        <h2 id="word-proposal" ref={reviewHeading} tabIndex={-1}>{t.wordSuggested} · {t.paragraph} {selected.id}</h2>
         {suggestion.text ? <>
           <div className="word-pair">
             <div><strong>{t.source}</strong><p>{selected.text}</p></div>
@@ -262,27 +296,32 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
             <button disabled={busy || badTerms || !!blocked} onClick={()=>accept(false)}>{t.wordAccept}</button>
             {queue.ready.length>1 && <button disabled={busy || badTerms || !!blocked} onClick={()=>accept(true)}>{t.wordAcceptNext}</button>}
             {queue.ready.length>1 && <button disabled={busy} onClick={()=>reviewNext('ready',true)}>{t.wordSkip}</button>}
-            <button disabled={busy} onClick={()=>{setBlocked(null);queue.dismiss(selected.id);}}>{t.wordDismiss}</button>
+            <button disabled={busy} onClick={()=>dismiss(selected.id)}>{t.wordDismiss}</button>
           </div>
         </> : <>
           <p>{t.wordNoSuggestion}</p>
+          <button title={t.wordRetainedHint} disabled={processing} onClick={()=>dismiss(selected.id)}>{t.wordRetainedDone}</button>
           {queue.retained.length>1 && <button onClick={()=>reviewNext('retained',true)}>{t.wordNextRetained}</button>}
         </>}
         {suggestion.report && <ContentChecks report={suggestion.report} t={t} locale={locale}/>}
       </section>}
       <div className="word-bottom">
+        <button onClick={()=>document.getElementById('word-find')?.focus()}>{t.wordBack}</button>
         <div>
           <label className="terms-label" htmlFor="word-terms">{t.protectedTerms}</label>
-          <textarea className="terms-editor" id="word-terms" value={terms} disabled={queue.running} onChange={e=>{reset();setTerms(e.target.value);}}/>
+          <textarea className="terms-editor" id="word-terms" value={terms} disabled={queue.running} onChange={e=>{resetChecks();setTerms(e.target.value);}}/>
         </div>
         <button className="primary" disabled={!edits.size || busy || invalid || badTerms}
-          onClick={prepare}>{t.wordExport}</button>
+          onClick={()=>prepare()}>{t.wordExport}</button>
       </div>
       {pending && <section className="review-panel">
         <h2>{t.reviewTitle}</h2>
         <p role="status">{t.wordPending}</p>
         {pending.findings.map(f=><article className="segment" key={f.id}>
-          <button onClick={()=>choose(blocks.findIndex(b=>b.id===f.id))}>{t.paragraph} {f.id}</button>
+          <button onClick={()=>{
+            choose(blocks.findIndex(b=>b.id===f.id));
+            window.requestAnimationFrame(()=>document.getElementById('word-edit')?.focus());
+          }}>{t.paragraph} {f.id}</button>
           <Issues audit={f.audit} locale={locale} t={t}/>
         </article>)}
         <button onClick={()=>saveWord(pending)}>{t.wordFinish}</button>
