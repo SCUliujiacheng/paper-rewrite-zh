@@ -73,9 +73,8 @@ export function WordNavigator({t,blocks,index,queue,edits,checks,rejected,checkA
       const retained=!!proposal && !proposal.text;
       const edit=edits.get(id);
       const invalid=edit!==undefined && badText(edit);
-      const risk=invalid || !!checks.get(id) || rejected.has(id) || (retained &&
-        (proposal.report?.status==='failed' || !!proposal.report?.segments.some(s=>
-          s.audit.blocked || s.audit.issues.length>0 || s.attempts.some(a=>a.audit?.blocked || a.audit?.issues.length))));
+      const risk=invalid || !!checks.get(id) || rejected.has(id)
+        || proposal?.retained==='failed' || proposal?.retained==='flagged';
       const unchecked=edit!==undefined && !checks.has(id);
       const status:Record<Filter,boolean>={
         all:true,todo:risk || unchecked || !!proposal || queued.has(id),risk,unchecked,

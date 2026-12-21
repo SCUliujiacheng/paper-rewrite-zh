@@ -32,6 +32,8 @@ export function WordRecovery({t,blocks,snapshot,busy,active,onRestore}:Props) {
   const [deleting,setDeleting]=useState(false);
   const [failure,setFailure]=useState<Failure>(null);
   const available=!!navigator.locks?.request && local!==undefined;
+  const hasWork=!!(snapshot.edits.length || snapshot.terms || snapshot.proposals.length ||
+    snapshot.queued.length || snapshot.retained.length);
   const exists=typeof local==='string';
   const saved=useMemo(()=>{
     if (!exists) return null;
@@ -68,8 +70,7 @@ export function WordRecovery({t,blocks,snapshot,busy,active,onRestore}:Props) {
     if (!enabled || !available) return;
     const version=expected.current;
     // Do not persist the document fingerprint before there is work to save.
-    if (expected.current===null && !snapshot.edits.length && !snapshot.terms
-      && !snapshot.proposals.length && !snapshot.queued.length) {
+    if (expected.current===null && !hasWork) {
       setWriting(false);
       return;
     }
@@ -96,7 +97,7 @@ export function WordRecovery({t,blocks,snapshot,busy,active,onRestore}:Props) {
       }
     },220);
     return ()=>{stale=true;window.clearTimeout(timer);};
-  },[available,enabled,key,snapshot]);
+  },[available,enabled,hasWork,key,snapshot]);
 
   async function erase() {
     if (!available || !window.confirm(t.wordLocalDeleteConfirm)) return;
@@ -138,8 +139,7 @@ export function WordRecovery({t,blocks,snapshot,busy,active,onRestore}:Props) {
       {!enabled && saved && <button disabled={busy || deleting} onClick={restore}>
         {available ? t.wordLocalRestore : t.wordLocalRead}
       </button>}
-      {!enabled && available && (!exists || !!(snapshot.edits.length || snapshot.terms ||
-        snapshot.queued.length || snapshot.proposals.length)) &&
+      {!enabled && available && (!exists || hasWork) &&
         <button disabled={deleting} onClick={enable}>{exists ? t.wordLocalReplace : t.wordLocalEnable}</button>}
       {enabled && <button onClick={()=>{setEnabled(false);setWriting(false);}}>{t.wordLocalPause}</button>}
       {exists && available && <button disabled={deleting} onClick={erase}>{t.wordLocalDelete}</button>}

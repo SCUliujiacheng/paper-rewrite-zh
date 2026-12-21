@@ -5,7 +5,17 @@ import type { Language, RewriteReport } from './types';
 import { validReport } from './useWorkbench';
 
 export interface Block { id: number; text: string; reason: string }
-export interface Proposal { text?: string; report?: RewriteReport }
+export type RetainedReason = 'unchanged'|'flagged'|'failed';
+export interface Proposal { text?: string; report?: RewriteReport; retained?: RetainedReason }
+
+// Summarize a withheld result once. Restoring this marker never supplies
+// an old audit, a rejected candidate or a decision to accept it.
+function retainedReason(report:RewriteReport):RetainedReason {
+  if (report.status==='failed') return 'failed';
+  const flagged=report.segments.some(s=>s.audit.blocked || s.audit.issues.length>0 ||
+    s.attempts.some(a=>a.audit?.blocked || a.audit?.issues.length));
+  return flagged ? 'flagged' : 'unchanged';
+}
 export type WordQueue = ReturnType<typeof useWordQueue>;
 interface Progress {
   phase: 'idle' | 'running' | 'paused' | 'stopped' | 'failed' | 'complete';
@@ -122,7 +132,7 @@ export function useWordQueue(active:boolean, blocks:Block[] | undefined, edits:M
         if (!validReport(report,text)) throw new Error('invalid_response');
         const safe = report.status === 'completed' && !badText(report.output)
           && report.output !== text && report.segments.every(s=>!s.audit.blocked);
-        const result:Proposal = {report,text:safe ? report.output : undefined};
+        const result:Proposal = safe ? {report,text:report.output} : {report,retained:retainedReason(report)};
         setResults(previous=>new Map(previous).set(id,result));
         if (report.status==='failed') throw new Error('generation_failed');
         removeSelection(id);

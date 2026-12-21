@@ -543,6 +543,92 @@ it('includes warnings from earlier withheld attempts and closes retained records
   expect(downloads).toHaveLength(0);
 });
 
+it('keeps a retained-only Word review recoverable and warns before discarding it',async()=>{
+  await open();
+  const report=await rewrite(info.blocks[1].text).json();
+  report.status='unchanged';report.output=report.source;
+  report.segments=[{id:0,original:report.source,output:report.source,status:'retained',
+    audit:{blocked:false,requires_review:true,issues:[]},attempts:[{text:'private candidate',audit:finding}]}];
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(report));
+  await click('生成本段建议');
+  await screen.findByRole('button',{name:'有风险 1'});
+  expect(localStorage.length).toBe(0);
+  expect(screen.getByRole('button',{name:'保存段落草稿'})).toBeEnabled();
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  await click('关闭文档');
+  expect(screen.getByRole('button',{name:'查看保留原文 · 1'})).toBeVisible();
+  await click('保存段落草稿');
+  const text=await downloads[0].text();
+  const data=JSON.parse(text);
+  expect(data.format).toBe('paper-rewrite/paragraphs-v4');
+  expect(data.retained).toEqual([{id:2,reason:'flagged'}]);
+  for (const secret of ['private candidate',report.source,'audit','report','attempts']) expect(text).not.toContain(secret);
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.retained).toEqual(data.retained));
+  await reopen();
+  file('打开段落草稿文件','held.json',text);
+  await screen.findByRole('button',{name:'有风险 1'});
+  expect(screen.getByText(/上次生成有风险/)).toBeVisible();
+  expect(screen.queryByRole('button',{name:'采用建议'})).toBeNull();
+  expect(screen.getByRole('button',{name:'导出原格式副本'})).toBeDisabled();
+  expect(generations()).toEqual([]);
+  await click('已核对，关闭记录');
+  expect(screen.getByRole('button',{name:'待处理 0'})).toBeVisible();
+  expect(screen.getByLabelText('修订文字')).toHaveValue(info.blocks[1].text);
+});
+
+it('restores retained and failed records locally, without replaying failures or duplicating the queue',async()=>{
+  await open();await selectAll();
+  const retained=await rewrite(info.blocks[1].text).json();
+  retained.status='unchanged';retained.output=retained.source;
+  const failed=await rewrite(info.blocks[3].text).json();
+  failed.status='failed';failed.output=failed.source;
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(retained)).mockResolvedValueOnce(Response.json(failed));
+  await click('逐段生成');
+  await screen.findByText(/生成中断/);
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.retained).toEqual([{id:2,reason:'unchanged'},{id:4,reason:'failed'}]));
+  expect(saved().queued).toEqual([4]);
+  await reopen();
+  await click('恢复并续存');
+  expect(screen.getByRole('button',{name:'待处理 2'})).toBeVisible();
+  expect(screen.getByRole('button',{name:'查看保留原文 · 2'})).toBeVisible();
+  expect(screen.getByRole('button',{name:'有风险 1'})).toBeVisible();
+  expect(generations()).toEqual([]);
+  await click('下一处保留原文');
+  expect(screen.getByLabelText('选择段落')).toHaveValue('4');
+  expect(screen.getByText(/上次生成失败/)).toBeVisible();
+  await click('继续生成');
+  await screen.findByText('批次已处理');
+  expect(generations()).toEqual(['More data.']);
+  await waitFor(()=>expect(saved()?.retained).toEqual([{id:2,reason:'unchanged'}]));
+  expect(saved().proposals).toEqual([{id:4,text:'Further data.'}]);
+  await click('查看保留原文 · 1');
+  set('修订文字','Manual');
+  await waitFor(()=>expect(saved()?.edits[0]?.text).toBe('Manual'));
+  await reopen();await click('恢复并续存');
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Manual');
+  expect(screen.getByRole('button',{name:'待处理 2'})).toBeVisible();
+  await click('已核对，关闭记录');
+  await waitFor(()=>expect(saved()?.retained).toBeUndefined());
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Manual');
+  expect(screen.getByRole('button',{name:'待检查 1'})).toBeVisible();
+});
+
+it('rejects forged, duplicate, locked or conflicting retained markers without replacing a revision',async()=>{
+  await open();set('修订文字','Manual');
+  const data={format:'paper-rewrite/paragraphs-v4',sha256:info.sha256,language:'zh',terms:'',selected:2,
+    edits:[],queued:[],proposals:[{id:4,text:'Pending'}]};
+  const marker={id:2,reason:'flagged'};
+  for (const retained of [undefined,[],[null],[marker,marker],[{...marker,id:3}],[{...marker,id:4}],
+    [{...marker,reason:'checked'}],[{...marker,text:'Injected'}]]) {
+    file('打开段落草稿文件','bad.json',JSON.stringify({...data,retained}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('草稿');
+    expect(screen.getByLabelText('修订文字')).toHaveValue('Manual');
+  }
+  expect(generations()).toEqual([]);
+});
+
 it('never trusts duplicate findings as a completed check or a downloadable review',async()=>{
   await open();set('修订文字','Trial 7%.');
   const entry={id:2,audit:finding};

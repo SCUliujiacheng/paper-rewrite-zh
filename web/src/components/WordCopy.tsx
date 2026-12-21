@@ -40,15 +40,16 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
   const finding = selected && checks.get(selected.id);
   const queue = useWordQueue(active,blocks,edits);
   const suggestion = selected && queue.results.get(selected.id);
-  const hasWork = edits.size>0 || queue.ready.length>0 || queue.pending.length>0 || !!terms;
+  const hasWork = edits.size>0 || queue.results.size>0 || queue.pending.length>0 || !!terms;
   const value = selected && (edits.get(selected.id) ?? selected.text);
   const available = useMemo(() => blocks?.filter(b => !b.reason).length ?? 0,[blocks]);
   const changed = useMemo<Edit[]>(() => Array.from(edits, ([id,text]) => ({id,text})),[edits]);
   const snapshot = useMemo(()=>file && selected ? {
     sha256:file.sha256, selected:selected.id, edits:changed, terms, language,
     proposals:queue.ready.map(({id})=>({id,text:queue.results.get(id)!.text!})),
+    retained:queue.retained.map(({id})=>({id,reason:queue.results.get(id)!.retained!})),
     queued:queue.pending.map(b=>b.id),
-  } : null,[file,selected,changed,terms,language,queue.ready,queue.results,queue.pending]);
+  } : null,[file,selected,changed,terms,language,queue.ready,queue.retained,queue.results,queue.pending]);
   const invalidEdit = changed.find(edit => badText(edit.text));
   const invalid = !!invalidEdit;
   const protectedTerms = terms.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
@@ -299,9 +300,16 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
             <button disabled={busy} onClick={()=>dismiss(selected.id)}>{t.wordDismiss}</button>
           </div>
         </> : <>
-          <p>{t.wordNoSuggestion}</p>
-          <button title={t.wordRetainedHint} disabled={processing} onClick={()=>dismiss(selected.id)}>{t.wordRetainedDone}</button>
-          {queue.retained.length>1 && <button onClick={()=>reviewNext('retained',true)}>{t.wordNextRetained}</button>}
+          {suggestion.report ? <p>{t.wordNoSuggestion}</p> : <p className={'word-restored '+
+            (suggestion.retained==='unchanged' ? 'word-note' : 'word-finding')}>
+            <strong>{suggestion.retained==='failed' ? t.wordRestoredFailed :
+              suggestion.retained==='flagged' ? t.wordRestoredFlagged : t.wordRestoredHeld}</strong>
+            {' '}{t.wordRestoredHint}
+          </p>}
+          <div className="word-actions">
+            <button title={t.wordRetainedHint} disabled={processing} onClick={()=>dismiss(selected.id)}>{t.wordRetainedDone}</button>
+            {queue.retained.length>1 && <button onClick={()=>reviewNext('retained',true)}>{t.wordNextRetained}</button>}
+          </div>
         </>}
         {suggestion.report && <ContentChecks report={suggestion.report} t={t} locale={locale}/>}
       </section>}
