@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from '../src/App';
 
 const info = {
@@ -20,6 +20,9 @@ let failExport: boolean;
 let requests: {path:string, data:any}[];
 let downloads: Blob[];
 beforeEach(()=>{
+  Object.defineProperty(navigator, 'locks', { configurable:true, value:{
+    request:async (_:string, fn:()=>unknown) => fn(),
+  }});
   failExport=false; requests=[]; downloads=[];
   vi.spyOn(window,'confirm').mockReturnValue(true);
   vi.stubGlobal('URL', Object.assign(URL, {
@@ -37,6 +40,11 @@ beforeEach(()=>{
     if(path==='/api/check')return Response.json({blocked:false,issues:[],requires_review:true});
     return Response.json({detail:'unknown'},{status:404});
   }));
+});
+
+afterEach(()=>{
+  localStorage.clear();
+  Reflect.deleteProperty(navigator,'locks');
 });
 
 function rewrite(source:string) {
@@ -268,4 +276,164 @@ it('requires an explicit second action when a review finds changes',async()=>{
   expect(downloads).toHaveLength(0);
   set('修订文字','fine [1]');
   expect(screen.queryByRole('button',{name:'确认导出副本'})).not.toBeInTheDocument();
+});
+
+const recoveryKey='paper-rewrite.word.v1.'+info.sha256;
+const saved=()=>JSON.parse(localStorage.getItem(recoveryKey) ?? 'null');
+async function reopen(){
+  await click('关闭文档');
+  file('打开原格式 Word 文件','renamed.docx');
+  await screen.findByLabelText('修订文字');
+}
+
+it('does not store by default and only recovers matching work by choice, leaving requests paused',async()=>{
+  await open();
+  set('文本语言','en'); set('保留原样的术语（每行一个）','Trial');
+  await selectAll();
+  vi.mocked(fetch).mockResolvedValueOnce(rewrite(info.blocks[1].text)).mockRejectedValueOnce(new Error('offline'));
+  await click('逐段生成');
+  await screen.findByText(/生成中断/);
+  expect(localStorage.length).toBe(0);
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.queued).toEqual([4]));
+  expect(saved().proposals).toEqual([{id:2,text:'Trial reached 5% [1].'}]);
+  for(const excluded of ['name','content','blocks','consent','report','audit'])expect(saved()).not.toHaveProperty(excluded);
+  await reopen();
+  expect(screen.queryByRole('button',{name:'采用建议'})).toBeNull();
+  await click('恢复并续存');
+  expect(screen.getByRole('button',{name:'继续生成'})).toBeInTheDocument();
+  expect(screen.getByLabelText('保留原样的术语（每行一个）')).toHaveValue('Trial');
+  expect(screen.getByLabelText('文本语言')).toHaveValue('en');
+  expect(generations()).toHaveLength(0);
+  expect(downloads).toHaveLength(0);
+  await click('采用建议');
+  await waitFor(()=>expect(saved()?.edits[0]?.text).toEqual('Trial reached 5% [1].'));
+  expect(requests.at(-1)?.path).toBe('/api/check');
+  expect(saved().proposals).toHaveLength(0);
+});
+
+it('recovers an incomplete paragraph in place, blocks export, and supports explicit removal',async()=>{
+  await open();
+  set('修订文字','Manual');
+  await click('开启本机自动保存');
+  set('选择段落','4');
+  set('修订文字','Not finished\nyet');
+  await waitFor(()=>expect(saved()?.edits).toHaveLength(2));
+  await reopen();
+  await click('恢复并续存');
+  expect(screen.getByLabelText('选择段落')).toHaveValue('4');
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Not finished\nyet');
+  expect(screen.getByRole('button',{name:'导出原格式副本'})).toBeDisabled();
+  set('修订文字','Finished');
+  await waitFor(()=>expect(saved()?.edits[1].text).toBe('Finished'));
+  await click('删除本机草稿');
+  await waitFor(()=>expect(saved()).toBeNull());
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Finished');
+  await click('导出原格式副本');
+  expect(requests.at(-1)?.data.edits).toEqual([{id:2,text:'Manual'},{id:4,text:'Finished'}]);
+  expect(localStorage.length).toBe(0);
+});
+
+it('stops autosaving when another tab updates or clears the draft without a storage event',async()=>{
+  await open();set('修订文字','First');
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.edits[0].text).toBe('First'));
+  const other={...saved(),edits:[{id:2,text:'Other tab'}]};
+  localStorage.setItem(recoveryKey, JSON.stringify(other));
+  set('修订文字','Unsent local change');
+  await screen.findByText(/其他标签页/);
+  expect(saved()).toEqual(other);
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Unsent local change');
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  await click('恢复并续存');
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Unsent local change');
+  await click('恢复并续存');
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Other tab');
+  localStorage.removeItem(recoveryKey);
+  set('修订文字','Still open');
+  await screen.findByText(/其他标签页/);
+  expect(saved()).toBeNull();
+});
+
+it('does not pretend a stale copy was saved after quota failure or restore an invalid draft',async()=>{
+  await open();set('修订文字','Saved');
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.edits[0].text).toBe('Saved'));
+  const spy=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('quota');});
+  set('修订文字','Not saved');
+  await screen.findByText(/自动保存失败/);
+  expect(screen.getByLabelText('修订文字')).toHaveValue('Not saved');
+  expect(saved().edits[0].text).toBe('Saved');
+  spy.mockRestore();
+  await click('保存段落草稿');
+  expect(JSON.parse(await downloads[0].text()).edits[0].text).toBe('Not saved');
+  localStorage.setItem(recoveryKey,JSON.stringify({...saved(),sha256:'c'.repeat(64)}));
+  await reopen();
+  await screen.findByText(/本机草稿损坏/);
+  expect(screen.queryByRole('button',{name:'恢复并续存'})).toBeNull();
+  await click('删除本机草稿');
+  await waitFor(()=>expect(localStorage.length).toBe(0));
+});
+
+it('will not accidentally persist the next document or overwrite work on a stale delete',async()=>{
+  await open();set('修订文字','First file');
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.edits[0]?.text).toBe('First file'));
+  const other={...saved(),edits:[{id:2,text:'Other tab'}]};
+  localStorage.setItem(recoveryKey,JSON.stringify(other));
+  await click('删除本机草稿');
+  await screen.findByText(/其他标签页/);
+  expect(saved()).toEqual(other);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({...info,sha256:'b'.repeat(64)}));
+  file('打开原格式 Word 文件','second.docx');
+  await screen.findByText('second.docx');
+  expect(screen.queryByRole('button',{name:'恢复并续存'})).toBeNull();
+  set('修订文字','Second file');
+  await click('保存段落草稿');
+  expect(saved()).toEqual(other);
+  expect(localStorage.length).toBe(1);
+});
+
+it('round trips a partial JSON draft without requiring browser storage or bypassing the export gate',async()=>{
+  await open();set('选择段落','4');set('修订文字','');
+  await click('保存段落草稿');
+  const raw=await downloads[0].text();
+  expect(JSON.parse(raw).format).toBe('paper-rewrite/paragraphs-v3');
+  await reopen();
+  file('打开段落草稿文件','partial.json',raw);
+  await waitFor(()=>expect(screen.getByLabelText('修订文字')).toHaveValue(''));
+  expect(screen.getByLabelText('选择段落')).toHaveValue('4');
+  expect(screen.getByRole('button',{name:'导出原格式副本'})).toBeDisabled();
+  expect(localStorage.length).toBe(0);
+});
+
+it('keeps paused changes separate and allows explicitly replacing a previous local copy',async()=>{
+  await open();set('修订文字','One');
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(saved()?.edits[0].text).toBe('One'));
+  await click('暂停自动保存');
+  set('修订文字','Two');
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  await click('用本页更新草稿');
+  expect(saved().edits[0].text).toBe('One');
+  await click('用本页更新草稿');
+  await waitFor(()=>expect(saved()?.edits[0].text).toBe('Two'));
+  await click('关闭文档');
+  localStorage.setItem('toolbox-other','untouched');
+  await click('清除本机 Word 草稿');
+  await waitFor(()=>expect(saved()).toBeNull());
+  expect(localStorage.getItem('toolbox-other')).toBe('untouched');
+});
+
+it('does not write a delayed snapshot after the document closes',async()=>{
+  await open();set('修订文字','First');
+  let write:()=>void=()=>{};
+  vi.spyOn(navigator.locks,'request').mockImplementationOnce(async(...args:any[])=>{
+    write=args[1];
+  });
+  await click('开启本机自动保存');
+  await waitFor(()=>expect(navigator.locks.request).toHaveBeenCalled());
+  await click('关闭文档');
+  write();
+  expect(saved()).toBeNull();
 });

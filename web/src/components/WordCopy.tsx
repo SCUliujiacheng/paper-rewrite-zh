@@ -2,54 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { download, readText, request, wordBytes, wordFile } from '../api';
 import { validText } from '../drafts';
 import { validAudit, type Workbench } from '../useWorkbench';
-import { badText, canSuggest, useWordQueue, type Block, type Proposal } from '../useWordQueue';
+import { badText, canSuggest, useWordQueue, type Block } from '../useWordQueue';
+import { MAX_WORD_DRAFT, readEdits, serializeWord, type Edit, type WordDraft } from '../wordDraft';
+import { ClearWordRecovery, WordRecovery } from './WordRecovery';
 import type { Audit, Language } from '../types';
 import { ContentChecks, Issues } from './ContentChecks';
 import { Diff } from './Diff';
 import { WordBatch } from './WordBatch';
 
 interface Index { sha256: string; blocks: Block[] }
-interface Original extends Index { content: string; name: string }
-interface Edit { id: number; text: string }
+interface Original extends Index { content: string; name: string; session:number }
 interface ExportResult { content: string; findings: {id: number; audit: Audit}[] }
-const schema = 'paper-rewrite/paragraphs-v1';
-const queueSchema = 'paper-rewrite/paragraphs-v2';
 const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-
-function readEdits(file: Original, raw: string) {
-  const data = JSON.parse(raw);
-  const next = new Map<number, string>();
-  const editable = new Set(file.blocks.filter(b => !b.reason).map(b => b.id));
-  if (![schema,queueSchema].includes(data?.format) || data.sha256 !== file.sha256
-    || !Array.isArray(data.edits) || data.edits.length > editable.size) throw new Error('draft');
-  for (const edit of data.edits) {
-    if (!edit || !editable.has(edit.id) || next.has(edit.id) || badText(edit.text)) throw new Error('draft');
-    next.set(edit.id, edit.text);
-  }
-  if (!validText(data.terms) || (data.language !== 'en' && data.language !== 'zh')) throw new Error('draft');
-  const proposals = new Map<number,Proposal>();
-  const queued = new Set<number>();
-  if (data.format===queueSchema) {
-    if (!Array.isArray(data.proposals) || !Array.isArray(data.queued)) throw new Error('draft');
-    const eligible=new Map(file.blocks.filter(canSuggest).map(b=>[b.id,b.text]));
-    for (const item of data.proposals) {
-      if (!item || !eligible.has(item.id) || proposals.has(item.id) || badText(item.text)
-        || eligible.get(item.id)===item.text) throw new Error('draft');
-      // Saved proposals are text only. Never import a file's claim that a check passed.
-      proposals.set(item.id,{text:item.text});
-    }
-    for (const id of data.queued) {
-      if (!eligible.has(id) || proposals.has(id) || queued.has(id) || next.has(id)) throw new Error('draft');
-      queued.add(id);
-    }
-  }
-  if (!next.size && !proposals.size && !queued.size) throw new Error('draft');
-  return {edits:next,terms:data.terms,language:data.language as Language,proposals,queued:[...queued]};
-}
 
 export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
   const {t, locale} = work;
   const source = useRef<HTMLInputElement>(null);
+  const nextSession = useRef(0);
   const draft = useRef<HTMLInputElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const live = useRef<AbortController | null>(null);
@@ -66,10 +35,15 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
   const selected = blocks?.[index];
   const queue = useWordQueue(active,blocks,edits);
   const suggestion = selected && queue.results.get(selected.id);
-  const hasWork = edits.size>0 || queue.ready.length>0 || queue.pending.length>0;
+  const hasWork = edits.size>0 || queue.ready.length>0 || queue.pending.length>0 || !!terms;
   const value = selected && (edits.get(selected.id) ?? selected.text);
   const available = useMemo(() => blocks?.filter(b => !b.reason).length ?? 0,[blocks]);
   const changed = useMemo<Edit[]>(() => Array.from(edits, ([id,text]) => ({id,text})),[edits]);
+  const snapshot = useMemo(()=>file && selected ? {
+    sha256:file.sha256, selected:selected.id, edits:changed, terms, language,
+    proposals:queue.ready.map(({id})=>({id,text:queue.results.get(id)!.text!})),
+    queued:queue.pending.map(b=>b.id),
+  } : null,[file,selected,changed,terms,language,queue.ready,queue.results,queue.pending]);
   const invalidEdit = changed.find(edit => badText(edit.text));
   const invalid = !!invalidEdit;
   const protectedTerms = terms.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
@@ -134,30 +108,28 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
       return {name:input.name,content,blocks:info.blocks,sha256:info.sha256};
     }, result => {
       if (!discard()) return;
-      reset(); queue.reset(); setFile(result); setEdits(new Map()); setTerms('');
+      reset(); queue.reset(); setFile({...result,session:++nextSession.current}); setEdits(new Map()); setTerms('');
       setIndex(Math.max(0,result.blocks.findIndex(b => !b.reason)));
     }, t.wordInvalidCopy);
   }
+  function restore(next:WordDraft) {
+    if (!file || !discard()) return false;
+    reset(); queue.reset(next.queued,next.proposals);
+    setEdits(next.edits); setTerms(next.terms); setLanguage(next.language);
+    setIndex(file.blocks.findIndex(b => next.selected!==undefined ? b.id===next.selected :
+      next.edits.has(b.id) || next.proposals.has(b.id) || b.id===next.queued[0]));
+    return true;
+  }
   function loadEdits(input?:File) {
     if (!file || !input) return;
-    if (input.size > 4 * 1024 * 1024) { setError(t.wordRestoreError); return; }
-    void run(async () => readEdits(file,await readText(input)), next => {
-      if (!discard()) return;
-      reset(); queue.reset(next.queued,next.proposals);
-      setEdits(next.edits); setTerms(next.terms); setLanguage(next.language);
-      setIndex(file.blocks.findIndex(b => next.edits.has(b.id) || next.proposals.has(b.id) || b.id===next.queued[0]));
-    }, t.wordRestoreError);
+    if (input.size > MAX_WORD_DRAFT) { setError(t.wordRestoreError); return; }
+    void run(async () => readEdits(file,await readText(input)),restore,t.wordRestoreError);
   }
   function saveEdits() {
-    if (!file) return;
+    if (!snapshot) return;
     try {
-      const proposals=queue.ready.map(({id})=>({id,text:queue.results.get(id)?.text}));
-      const queued=queue.pending.map(b=>b.id);
-      const jobs=proposals.length || queued.length ? {format:queueSchema,proposals,queued} : {format:schema};
-      const data = JSON.stringify({...jobs,sha256:file.sha256,edits:changed,terms,language});
-      if (new TextEncoder().encode(data).length > 4 * 1024 * 1024) throw new Error('too_large');
-      download(data,'word-edits.json','application/json;charset=utf-8');
-    } catch { setError(t.wordExportError); }
+      download(serializeWord(snapshot),'word-edits.json','application/json;charset=utf-8');
+    } catch { setError(t.wordDraftTooLarge); }
   }
   function saveWord(data:ExportResult) {
     if (!file) return;
@@ -206,15 +178,15 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
       if (advance) reviewNext('ready',true);
     },t.requestFailed);
   }
-  if (!active) return null;
+  if (!active && !file) return null;
   const processing = busy || queue.running;
-  return <section className="word-workspace" aria-label={t.wordMode}>
+  return <section className="word-workspace" aria-label={t.wordMode} hidden={!active}>
     <div className="word-actions">
       <button className={file ? '' : 'primary'} onClick={()=>source.current?.click()} disabled={processing}>{t.wordOpen}</button>
       <input hidden type="file" ref={source} aria-label={t.wordFileLabel} accept=".docx"
         onChange={e=>{open(e.target.files?.[0]);e.target.value='';}}/>
       {file && <>
-        <button onClick={saveEdits} disabled={busy || !hasWork || invalid}>{t.wordSave}</button>
+        <button onClick={saveEdits} disabled={busy || !hasWork}>{t.wordSave}</button>
         <button onClick={()=>draft.current?.click()} disabled={processing}>{t.wordLoad}</button>
         <input hidden type="file" ref={draft} aria-label={t.wordDraftFile} accept=".json"
           onChange={e=>{loadEdits(e.target.files?.[0]);e.target.value='';}}/>
@@ -223,6 +195,8 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
     </div>
     <p className="word-note">{t.wordGuide}</p>
     <p className="word-note">{t.wordPrivacy} {file && t.wordDraftHint}</p>
+    {file && snapshot ? <WordRecovery key={file.session} t={t} blocks={file.blocks}
+      snapshot={snapshot} busy={processing} active={active} onRestore={restore}/> : <ClearWordRecovery t={t}/>}
     {busy && <div className="word-actions"><span role="status">{t.wordWorking}</span><button onClick={cancel}>{t.cancel}</button></div>}
     {(error || invalid || badTerms) && <p role="alert" className="error-banner">
       {error || (invalid ? t.wordInvalidEdit : t.termsLimit)}
@@ -230,7 +204,7 @@ export function WordCopy({ active, work }: {active:boolean; work:Workbench}) {
         {t.paragraph} {invalidEdit.id}
       </button>}
     </p>}
-    {file && blocks && selected && <>
+    {active && file && blocks && selected && <>
       <div className="word-toolbar">
         <div className="report-summary"><strong>{file.name}</strong>
           <span>{t.editable} {available} · {t.locked} {blocks.length-available} · {t.edited} {edits.size}</span>

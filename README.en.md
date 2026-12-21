@@ -59,7 +59,7 @@ Reordered values and citations within a paragraph can trigger warnings even when
 
 1. Keep the original. In **Word copy → Choose Word file**, open a trusted, unencrypted, macro-free `.docx`. The complete file goes to the local service for inspection and export, including any comments, metadata and external links. The copy keeps those parts. Review them before sharing.
 2. Select an editable paragraph and type into **Revised text**. Manual editing and export work with the model offline. To request a suggestion, set the text language and protected terms. **Suggest rewrite** sends only the selected original paragraph and terms to the configured model. Review the result and choose **Apply suggestion** to use it.
-3. Before refreshing or leaving, use **Save paragraph edits**. This plaintext JSON contains revisions, pending suggestions, queued paragraph IDs, terms, language and an original-file fingerprint. Keep it private. To resume, reopen the **exact same original file** and use **Load paragraph edits**. Even a Word resave may change its fingerprint. Other modes’ drafts and reload recovery exclude this workspace.
+3. Before leaving, choose **Save paragraph edits** to download your work. This plaintext JSON contains revisions, pending suggestions, queued paragraph IDs, terms, language and an original-file fingerprint. Keep it private. To resume, reopen the **exact same original file** and use **Load paragraph edits**. Even a Word resave may change its fingerprint. You can save incomplete paragraphs to a draft. Fix blank, multiline or oversized edits before exporting a Word copy.
 4. Choose **Export formatted copy**. If checks flag changes, review each affected paragraph and correct it or choose **Confirm export** to proceed. Open the new `-revised.docx` and verify wording, page breaks, field results, numbering and references. Text length can change pagination.
 
 The editor replaces text in top-level body paragraphs with uniform run formatting. It retains paragraph and run properties. Tables, pictures, fields, hyperlinks, tracked edits, mixed formatting and recognized reference sections stay locked. Locked previews are abbreviated. Edit those items in Word. Use the text modes below for excerpts from unsupported documents. This tool does not create tracked changes or reproduce Word’s page layout on screen.
@@ -67,6 +67,14 @@ The editor replaces text in top-level body paragraphs with uniform run formattin
 Limits are 12 MiB per DOCX, 48 MiB expanded, 2,048 archive entries, 4 MiB body XML and 5,000 top-level blocks. Use one non-empty line per edit, up to 12,000 characters without tabs. Suggestions accept up to 1,000 characters per original paragraph. The edits file limit is 4 MiB. Encrypted, macro-enabled, digitally signed or malformed packages may be rejected.
 
 Use Word itself to edit documents with editing protection or Track Changes turned on. The copy editor refuses these settings to avoid untracked edits.
+
+#### Optional Word autosave
+
+- The default is off. Choose **Enable local autosave** for an open original in a recent Chrome or Edge browser. Wait for **Saved locally** and the timestamp before leaving. Changes still marked as saving can be lost. Keep a separate downloaded copy.
+- Reopen the same original in the same browser profile at the same address and port. Choose **Restore and resume autosave**. This restores the paragraph, edits, terms, language and pending suggestions. Checks and permissions do not come back. Choose **Resume** separately to continue generating.
+- There is one plaintext snapshot per original in browser local storage. It contains draft data, your paragraph position and a timestamp. It excludes the Word file, file name and prior reports. Avoid on shared computers. Storage limits, private browsing or clearing site data can prevent recovery. Download the JSON to switch browsers, addresses or editions.
+- If another tab saves or deletes this draft, autosave pauses without replacing your edits. Save your current version to JSON before restoring a different one. **Save this version instead** replaces the previous local copy after confirmation. If storage fails, check the timestamp before using any older copy.
+- Pausing or closing retains the local copy. **Delete local draft** stops autosave and removes the saved version for that original. Without an open document, **Clear local Word drafts** removes the Word drafts for this site, even when you no longer have the original. Text mode drafts and downloaded files are separate.
 
 #### Review several paragraphs together
 

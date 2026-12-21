@@ -15,6 +15,12 @@
 .word-actions { display: flex; align-items: center; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
 .word-actions button { font-size: 14px; min-height: 38px; padding: 7px 14px; }
 .word-note { color: #54616b; font-size: 13px; line-height: 1.65; margin: 6px 0; }
+.word-cache { background: #f0f7f5; border: 1px solid #cedfd9; border-radius: 6px; padding: 10px 14px; margin-block: 12px; }
+.word-cache .word-actions { margin: 0; }
+.word-cache button { min-height: 36px; font-size: 13px; padding: 6px 12px; color: var(--green); }
+.word-cache .word-note { margin-bottom: 0; }
+.word-cache [role=status] { color: var(--green); font-size: 13px; }
+.word-cache [role=alert] { color: #922d0b; font-size: 14px; line-height: 1.6; margin-block: 6px 0; }
 .word-toolbar, .word-locked { background: var(--subtle); border: 1px solid var(--line); padding: 14px; margin-block: 18px; border-radius: 6px; }
 .word-toolbar .report-summary { align-items: center; padding-bottom: 10px; }
 .word-nav { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; }
